@@ -134,27 +134,19 @@ namespace CodexQuotaTray
 
         public void SetVisible(bool visible)
         {
-            if (visible)
-            {
-                EnsureTaskbarAttachment();
-                if (!Visible) Show();
-                EnsureOnTop();
-            }
-            else
-            {
-                Hide();
-            }
+            if (visible) EnsureOnTop();
+            else Hide();
         }
 
         public void EnsureOnTop()
         {
-            if (!_settings.WidgetVisible || !EnsureTaskbarAttachment()) return;
-            if (!Visible) Show();
             Reposition(true);
         }
 
         public void RefreshDynamicAnchor()
         {
+            if (!_settings.WidgetVisible) return;
+            var readTaskButtons = !_settings.WidgetOnRight;
             if (Interlocked.Exchange(ref _dynamicAnchorRefreshRunning, 1) != 0) return;
             var thread = new Thread(new ThreadStart(delegate
             {
@@ -164,26 +156,20 @@ namespace CodexQuotaTray
                     NativeRect taskbarBounds;
                     if (taskbar == IntPtr.Zero || !GetWindowRect(taskbar, out taskbarBounds)) return;
                     var horizontal = taskbarBounds.Right - taskbarBounds.Left >= taskbarBounds.Bottom - taskbarBounds.Top;
-                    NativeRect refreshedTaskButtons;
+                    var refreshedTaskButtons = new NativeRect();
                     NativeRect refreshedNotifications;
-                    var hasTaskButtons = TryGetTaskButtonBounds(taskbar, taskbarBounds, horizontal, out refreshedTaskButtons);
+                    var hasTaskButtons = readTaskButtons && TryGetTaskButtonBounds(taskbar, taskbarBounds, horizontal, out refreshedTaskButtons);
                     var hasNotifications = TryGetVisibleNotificationBounds(taskbar, taskbarBounds, horizontal, out refreshedNotifications);
-                    if (!hasTaskButtons && !hasNotifications) return;
                     if (IsDisposed || !IsHandleCreated) return;
                     BeginInvoke(new Action(delegate
                     {
+                        if (taskbar != _taskbarHandle || IsDisposed) return;
                         _refreshedTaskbarHandle = taskbar;
-                        if (hasTaskButtons)
-                        {
-                            _refreshedTaskButtonBounds = refreshedTaskButtons;
-                            _hasRefreshedTaskButtonBounds = true;
-                        }
-                        if (hasNotifications)
-                        {
-                            _refreshedNotificationBounds = refreshedNotifications;
-                            _hasRefreshedNotificationBounds = true;
-                        }
-                        Reposition(true);
+                        _hasRefreshedTaskButtonBounds = hasTaskButtons;
+                        _refreshedTaskButtonBounds = refreshedTaskButtons;
+                        _hasRefreshedNotificationBounds = hasNotifications;
+                        _refreshedNotificationBounds = refreshedNotifications;
+                        Reposition();
                     }));
                 }
                 catch (InvalidOperationException) { }
@@ -205,13 +191,14 @@ namespace CodexQuotaTray
             return new Rectangle(Left, Top, Width, Height);
         }
 
-        public void Reposition(bool forceZOrder = false)
+        private void Reposition(bool forceZOrder = false)
         {
             if (!_settings.WidgetVisible) return;
             var taskbar = FindWindow("Shell_TrayWnd", null);
             NativeRect taskbarBounds;
             if (taskbar == IntPtr.Zero || !GetWindowRect(taskbar, out taskbarBounds))
             {
+                if (Visible) Hide();
                 return;
             }
 
@@ -220,23 +207,21 @@ namespace CodexQuotaTray
             var taskbarWidth = taskbarBounds.Right - taskbarBounds.Left;
             var taskbarHeight = taskbarBounds.Bottom - taskbarBounds.Top;
             var tray = FindWindowEx(taskbar, IntPtr.Zero, "TrayNotifyWnd", null);
-            // Prefer the live tray edge so icons appearing or disappearing move the meter immediately.
+            // Explorer can move the overflow button before TrayNotifyWnd catches up.
             var trayBounds = new NativeRect();
             var hasTray = tray != IntPtr.Zero && GetWindowRect(tray, out trayBounds) &&
                 IntersectsTaskbar(trayBounds, taskbarBounds) && trayBounds.Right > trayBounds.Left &&
                 trayBounds.Bottom > trayBounds.Top;
-            if (!hasTray && _hasRefreshedNotificationBounds && _refreshedTaskbarHandle == taskbar &&
-                IntersectsTaskbar(_refreshedNotificationBounds, taskbarBounds))
+            var horizontal = taskbarWidth >= taskbarHeight;
+            var icon = _refreshedNotificationBounds;
+            var hasIcon = _hasRefreshedNotificationBounds && _refreshedTaskbarHandle == taskbar &&
+                IntersectsTaskbar(icon, taskbarBounds);
+            var slot = (int)Math.Round(32 * _dpiScale);
+            if (hasIcon)
             {
-                trayBounds = _refreshedNotificationBounds;
-                hasTray = true;
-            }
-            NativeRect visibleNotificationBounds;
-            if (!hasTray &&
-                TryGetVisibleNotificationBounds(taskbar, taskbarBounds, taskbarWidth >= taskbarHeight, out visibleNotificationBounds))
-            {
-                trayBounds = visibleNotificationBounds;
-                hasTray = true;
+                var iconExtent = horizontal ? icon.Right - icon.Left : icon.Bottom - icon.Top;
+                // A combined clock/audio control is wider than a single notification icon.
+                slot = Math.Max(slot, Math.Min(iconExtent, (int)Math.Round(48 * _dpiScale)));
             }
             NativeRect taskButtonBounds;
             var hasTaskButtons = _hasRefreshedTaskButtonBounds && _refreshedTaskbarHandle == taskbar &&
@@ -245,7 +230,6 @@ namespace CodexQuotaTray
             if (!hasTaskButtons && !_settings.WidgetOnRight)
                 hasTaskButtons = TryGetTaskButtonBounds(taskbar, taskbarBounds, taskbarWidth >= taskbarHeight, out taskButtonBounds);
 
-            var horizontal = taskbarWidth >= taskbarHeight;
             var gap = (int)Math.Round(8 * _dpiScale);
             var position = CalculatePlacement(
                 horizontal ? taskbarBounds.Left : taskbarBounds.Top,
@@ -253,9 +237,21 @@ namespace CodexQuotaTray
                 horizontal ? Width : Height,
                 hasTaskButtons ? (horizontal ? taskButtonBounds.Left : taskButtonBounds.Top) : (int?)null,
                 hasTray ? (horizontal ? trayBounds.Left : trayBounds.Top) : (int?)null,
-                _settings.WidgetOnRight, gap);
-            var x = horizontal ? position : taskbarBounds.Left + Math.Max(0, (taskbarWidth - Width) / 2);
-            var y = horizontal ? taskbarBounds.Top + Math.Max(0, (taskbarHeight - Height) / 2) : position;
+                hasIcon ? (horizontal ? icon.Left : icon.Top) : (int?)null,
+                _settings.WidgetOnRight, gap, slot);
+            if (!position.HasValue)
+            {
+                // No trustworthy edge yet (for example while Explorer is restarting).
+                if (Visible) Hide();
+                return;
+            }
+            var x = horizontal ? position.Value : taskbarBounds.Left + Math.Max(0, (taskbarWidth - Width) / 2);
+            var y = horizontal ? taskbarBounds.Top + Math.Max(0, (taskbarHeight - Height) / 2) : position.Value;
+            if (!Visible)
+            {
+                Location = new Point(x, y);
+                Show();
+            }
 
             NativeRect currentBounds;
             const int extendedStyle = -20;
@@ -280,11 +276,17 @@ namespace CodexQuotaTray
                 noActivate | showWindow);
         }
 
-        internal static int CalculatePlacement(int start, int end, int extent, int? buttons, int? tray, bool onRight, int gap)
+        internal static int? CalculatePlacement(int start, int end, int extent, int? buttons, int? tray,
+            int? firstIcon, bool onRight, int gap, int slot)
         {
-            var edge = !onRight && buttons.HasValue && buttons.Value - extent - gap >= start + 4
-                ? buttons.Value : tray ?? (end - 190);
-            return Math.Max(start + 4, Math.Min(edge - extent - gap, end - extent - 4));
+            if (!onRight && buttons.HasValue && buttons.Value - extent - gap >= start + 4)
+                return buttons.Value - extent - gap;
+
+            // Use the earlier edge and leave room for one icon to appear between samples.
+            if (!tray.HasValue && !firstIcon.HasValue) return null;
+            var edge = Math.Min(tray ?? end, firstIcon ?? end);
+            var position = edge - gap - slot - extent;
+            return position >= start + 4 ? (int?)position : null;
         }
 
         private static bool TryGetTaskButtonBounds(
@@ -338,16 +340,21 @@ namespace CodexQuotaTray
                 var root = FindTaskbarAutomationRoot(taskbar);
                 if (root == null) return false;
 
-                var buttons = root.FindAll(
-                    TreeScope.Descendants,
-                    new OrCondition(
-                        new PropertyCondition(AutomationElement.AutomationIdProperty, "SystemTrayIcon"),
-                        new PropertyCondition(AutomationElement.AutomationIdProperty, "NotifyItemIcon")));
+                var filter = new OrCondition(
+                    new PropertyCondition(AutomationElement.AutomationIdProperty, "SystemTrayIcon"),
+                    new PropertyCondition(AutomationElement.AutomationIdProperty, "NotifyItemIcon"),
+                    new PropertyCondition(AutomationElement.AutomationIdProperty, "SystemTrayChevron"));
+                // Fetch bounds in the same request instead of querying Explorer for each property.
+                var cache = new CacheRequest { AutomationElementMode = AutomationElementMode.None };
+                cache.Add(AutomationElement.IsOffscreenProperty);
+                cache.Add(AutomationElement.BoundingRectangleProperty);
+                AutomationElementCollection buttons;
+                using (cache.Activate()) buttons = root.FindAll(TreeScope.Descendants, filter);
                 var found = false;
                 var leadingEdge = int.MaxValue;
                 for (var index = 0; index < buttons.Count; index++)
                 {
-                    var current = buttons[index].Current;
+                    var current = buttons[index].Cached;
                     if (current.IsOffscreen) continue;
                     var bounds = current.BoundingRectangle;
                     if (bounds.IsEmpty || bounds.Width < 4 || bounds.Height < 4 || bounds.Width > 200 || bounds.Height > 200) continue;
@@ -410,6 +417,11 @@ namespace CodexQuotaTray
             if (taskbar == IntPtr.Zero) return false;
 
             var handle = Handle;
+            if (_taskbarHandle != taskbar)
+            {
+                _hasRefreshedTaskButtonBounds = false;
+                _hasRefreshedNotificationBounds = false;
+            }
             if (GetWindow(handle, ownerWindow) != taskbar)
             {
                 SetWindowLongPtr(handle, ownerIndex, taskbar);

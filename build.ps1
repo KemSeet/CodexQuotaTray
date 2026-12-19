@@ -4,7 +4,7 @@ $projectRoot = Split-Path -Parent $MyInvocation.MyCommand.Path
 $compiler = 'C:\Windows\Microsoft.NET\Framework64\v4.0.30319\csc.exe'
 $buildDirectory = Join-Path $projectRoot 'build'
 $distributionDirectory = Join-Path $projectRoot 'dist'
-$appVersion = '2.6.1'
+$appVersion = '2.6.2'
 $outputName = "CodexQuotaTray-v$appVersion.exe"
 $readmeOutputName = "CodexQuotaTray-v$appVersion-README.txt"
 $iconPath = Join-Path $buildDirectory 'CodexQuotaTray.ico'
@@ -66,6 +66,8 @@ $previewSources = @(
     /reference:System.Windows.Forms.dll /reference:System.Web.Extensions.dll `
     /reference:"$uiAutomationClient" /reference:"$uiAutomationTypes" /reference:"$windowsBase" /reference:"$presentationCore" /reference:"$presentationFramework" $previewSources
 if ($LASTEXITCODE -ne 0) { throw 'Preview harness compilation failed.' }
+& "$buildDirectory\PreviewHarness.exe" --test-placement
+if ($LASTEXITCODE -ne 0) { throw 'Taskbar placement tests failed.' }
 
 $readmeTemplate = Get-Content (Join-Path $projectRoot 'README-delivery-template.txt') -Raw -Encoding UTF8
 $outputPath = Join-Path $distributionDirectory $outputName

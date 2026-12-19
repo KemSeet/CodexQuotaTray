@@ -93,10 +93,16 @@ namespace CodexQuotaTray
                 ApplyVisualResult(_lastResult);
             };
 
+            var guardTicks = 0;
             _widgetGuardTimer = new Timer { Interval = 1000 };
             _widgetGuardTimer.Tick += delegate
             {
-                if (_settings.WidgetVisible) _widget.EnsureOnTop();
+                if (_settings.WidgetVisible)
+                {
+                    _widget.EnsureOnTop();
+                    if (_settings.WidgetOnRight && ++guardTicks % 2 == 0)
+                        _widget.RefreshDynamicAnchor();
+                }
                 var systemLight = ThemePalette.SystemUsesLightAppearance();
                 if (string.Equals(_settings.AppearanceMode, "system", StringComparison.OrdinalIgnoreCase) &&
                     systemLight != _lastSystemLightAppearance)

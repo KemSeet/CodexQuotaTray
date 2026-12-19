@@ -5,7 +5,7 @@
 ## 使用方法
 
 1. 先启动 Codex 桌面应用。
-2. 双击最新的版本化 EXE，例如 `CodexQuotaTray-v2.6.1.exe`。
+2. 双击最新的版本化 EXE，例如 `CodexQuotaTray-v2.6.2.exe`。
 3. 点击任务栏数字条或右下角托盘图标查看详情；右键可以刷新或退出。
 
 本工具不会替你启动、登录或控制 Codex。Codex 运行时，程序通过已安装的 Codex 只读接口获取当前额度；Codex 没有运行时，数字条显示离线。
@@ -37,7 +37,7 @@
 
 “更多设置”页可以用连续滑杆分别调整悬浮窗、字体、任务栏数字条和柔光玻璃不透明度。滑杆顶部显示跟随滑块移动的数值；松开时靠近推荐值会自动吸附，并通过数值上弹和圆点高亮反馈。四个滑杆左侧标签按上下分隔线形成的整行精确垂直居中。系统托盘额度图标始终保持单环；任务栏数字条使用大环和大数字显示 5 小时余额，大环内侧的小环表示该窗口的重置倒计时，大数字下方显示距重置小时数；右侧周额度环保持单环并显示余额整数。额度环分别按自身余额告警：剩余 11%～20% 时变为橙色，剩余不超过 10% 时变为红色。
 
-柔光玻璃使用 Windows 桌面合成器生成会随桌面变化的动态 Acrylic 背景，默认开启、不透明度为 40%；滑杆现在直接控制玻璃遮罩的不透明度，低值会显示更多后方内容。文字由独立的透明 DirectWrite 灰阶图层绘制，不随玻璃一起变淡，并避免透明表面使用 ClearType 时产生彩边。窗口仍优先采用 DWM 原生圆角，避免圆角黑底。一级设置右上角为“恢复默认”，左下角为“返回首页”；所有纯文字按钮的命中范围仅覆盖文字附近。弹窗关闭后再次打开始终从首页开始。任务栏数字条每秒进行一次无焦点层级自检；每次余额刷新还会在全新的后台自动化线程中重新读取程序按钮组与通知区边界，绕过 Windows 11 的旧坐标缓存，图标增减后会自动向左或向右跟随。
+柔光玻璃使用 Windows 桌面合成器生成会随桌面变化的动态 Acrylic 背景，默认开启、不透明度为 40%；滑杆现在直接控制玻璃遮罩的不透明度，低值会显示更多后方内容。文字由独立的透明 DirectWrite 灰阶图层绘制，不随玻璃一起变淡，并避免透明表面使用 ClearType 时产生彩边。窗口仍优先采用 DWM 原生圆角，避免圆角黑底。一级设置右上角为“恢复默认”，左下角为“返回首页”；所有纯文字按钮的命中范围仅覆盖文字附近。弹窗关闭后再次打开始终从首页开始。任务栏数字条每秒检查任务栏位置。右侧模式每两秒在后台读取展开按钮等可见图标的边界，与通知区窗口的边界取较靠左的位置，并额外预留一个图标位。图标增减时数字条会自动移动，无需等待额度刷新。暂时无法确定位置时，数字条会隐藏，定位恢复后自动显示。
 
 ## Windows 状态区说明
 
@@ -71,15 +71,15 @@ Windows 没有向普通应用开放常驻任务栏文字槽，因此数字条仍
 powershell -NoProfile -ExecutionPolicy Bypass -File .\build.ps1
 ```
 
-生成文件使用版本化名称，例如 `dist\CodexQuotaTray-v2.6.1.exe`，并同时生成配套的完整 TXT 使用说明；构建成功后会清理 `dist` 中紧邻当前版本的上一版 EXE 和配套 TXT，GitHub 发布记录不受影响。项目使用 Windows 自带的 .NET Framework 4.8 编译器，不需要安装 Visual Studio 或 .NET SDK。
+生成文件使用版本化名称，例如 `dist\CodexQuotaTray-v2.6.2.exe`，并同时生成配套的完整 TXT 使用说明；构建成功后会清理 `dist` 中紧邻当前版本的上一版 EXE 和配套 TXT，GitHub 发布记录不受影响。项目使用 Windows 自带的 .NET Framework 4.8 编译器，不需要安装 Visual Studio 或 .NET SDK。
 
-定制版作者：[KemSeet](https://github.com/KemSeet)
+维护者：[KemSeet](https://github.com/KemSeet)
 
 原作者：渡缘笙SYD · [Bilibili](https://space.bilibili.com/1266346466) · [GitHub](https://github.com/SYD-Official/CodexQuotaTray)
 
 这是非官方社区工具，与 OpenAI 无隶属或背书关系。
 
-定制版发布地址：https://github.com/KemSeet/CodexQuotaTray/releases
+发布地址：https://github.com/KemSeet/CodexQuotaTray/releases
 
 ## 许可证
 

@@ -13,6 +13,8 @@ internal static class PreviewHarness
     private static int Main(string[] args)
     {
         if (args.Length > 19) return 1;
+        if (args.Length == 1 && args[0] == "--test-placement")
+            return TestPlacement();
         Application.EnableVisualStyles();
         Application.SetCompatibleTextRenderingDefault(false);
 
@@ -243,7 +245,7 @@ internal static class PreviewHarness
             {
                 form.ApplySettings(new AppSettings { AppearanceMode = "dark", Language = "zh" });
                 form.ShowPreviewPage(2);
-                form.SetUpdateStatus("当前已是最新版本 v2.6.1", "You are up to date · v2.6.1", false);
+                form.SetUpdateStatus("当前已是最新版本 v2.6.2", "You are up to date · v2.6.2", false);
                 form.SetPreviewHint(0);
                 SaveForm(form, args[16]);
             }
@@ -283,6 +285,25 @@ internal static class PreviewHarness
         return 0;
     }
 
+    private static int TestPlacement()
+    {
+        // Start button, normal tray, then icons appearing before either source has caught up.
+        var left = TaskbarWidgetForm.CalculatePlacement(0, 2560, 144, 882, 2211, 2211, false, 8, 32);
+        var right = TaskbarWidgetForm.CalculatePlacement(0, 2560, 144, 882, 2211, 2211, true, 8, 32);
+        var iconFirst = TaskbarWidgetForm.CalculatePlacement(0, 2560, 144, null, 2211, 2179, true, 8, 32);
+        var trayFirst = TaskbarWidgetForm.CalculatePlacement(0, 2560, 144, null, 2179, 2211, true, 8, 32);
+        var noRoom = TaskbarWidgetForm.CalculatePlacement(0, 2560, 144, 0, 2211, null, false, 8, 32);
+        if (left != 730 || right != 2027 || iconFirst != right - 32 || trayFirst != iconFirst || noRoom != right) return 3;
+
+        // A hidden arrow, scaled display with a negative origin, and missing or unusable bounds.
+        if (TaskbarWidgetForm.CalculatePlacement(0, 2560, 144, null, null, 2243, true, 8, 32) != 2059 ||
+            TaskbarWidgetForm.CalculatePlacement(-1920, 0, 180, null, -400, -440, true, 10, 40) != -670 ||
+            TaskbarWidgetForm.CalculatePlacement(0, 2560, 144, null, null, null, true, 8, 32).HasValue ||
+            TaskbarWidgetForm.CalculatePlacement(0, 2560, 144, null, 100, null, true, 8, 32).HasValue) return 4;
+        Console.WriteLine("Taskbar placement tests passed.");
+        return 0;
+    }
+
     private static int RunTaskbarProbe()
     {
         using (var widget = new TaskbarWidgetForm())
@@ -300,11 +321,8 @@ internal static class PreviewHarness
             }
             Application.DoEvents();
             Console.WriteLine("WIDGET=" + widget.GetAnchorBounds());
-            var left = TaskbarWidgetForm.CalculatePlacement(0, 2560, 144, 882, 2211, false, 8);
-            var right = TaskbarWidgetForm.CalculatePlacement(0, 2560, 144, 882, 2211, true, 8);
-            var shifted = TaskbarWidgetForm.CalculatePlacement(0, 2560, 144, 800, 2179, true, 8);
-            var noRoom = TaskbarWidgetForm.CalculatePlacement(0, 2560, 144, 0, 2211, false, 8);
-            if (left != 730 || right != 2059 || shifted != right - 32 || noRoom != right) return 3;
+            var placementResult = TestPlacement();
+            if (placementResult != 0) return placementResult;
 
             var taskbar = AutomationElement.RootElement.FindFirst(
                 TreeScope.Children,
