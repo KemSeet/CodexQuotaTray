@@ -163,7 +163,7 @@ Token 活动结果会缓存 5 分钟，避免频繁扫描历史文件。
 
 一级设置包括：
 
-- 任务栏数字条开关。
+- 任务栏数字条开关与位置。默认选中“右侧”，显示在通知区左边；选择“左侧”可移到开始按钮前。
 - 5 小时额度突出显示开关。
 - 浅色、深色或跟随系统外观。
 - 四套强调色预设。
@@ -239,9 +239,9 @@ Codex 数据目录的读取顺序为：
 
 在“设置 → 更多设置”中点击“检查更新”后，程序会查询：
 
-https://github.com/SYD-Official/CodexQuotaTray
+https://github.com/KemSeet/CodexQuotaTray/releases
 
-当前已经是最新版时，只在设置页面显示状态。发现新版本时，程序会先询问是否下载。
+未找到正式版本时只在页面内提示，不会回退到上游仓库。当前已经是最新版时，只在设置页面显示状态。发现新版本时，程序会先询问是否下载。
 
 更新器只接受固定仓库的正式三段式版本、名称匹配的 EXE、GitHub HTTPS 下载地址以及符合发布信息的文件大小和 SHA-256。Draft、Prerelease、异常文件大小、摘要不匹配和非 GitHub 重定向都会被拒绝。
 
@@ -277,7 +277,7 @@ Windows 没有向普通应用开放可常驻任意文字的任务栏槽位。数
 
 7. 为什么检查更新失败？
 
-请检查 GitHub、DNS、代理和网络连接是否可用。网络受限时，可以从官方发布地址手动下载。
+请检查 GitHub、DNS、代理和网络连接是否可用。网络受限时，可以从定制版发布地址手动下载。
 
 8. Windows SmartScreen 或杀毒软件为什么提示风险？
 
@@ -300,15 +300,16 @@ Get-FileHash .\{{FILE_NAME}} -Algorithm SHA256
 输出的 Hash 应与上面的 SHA-256 完全一致。
 
 
-十五、作者与官方地址
+十五、作者与定制版发布地址
 ----------------------------------------
 
 软件名称：CodexQuotaTray
 版本：v{{VERSION}}
-作者昵称：渡缘笙SYD
+定制版作者：KemSeet（https://github.com/KemSeet）
+原作者昵称：渡缘笙SYD
 Bilibili：https://space.bilibili.com/1266346466
 GitHub：https://github.com/SYD-Official/CodexQuotaTray
-官方发布地址：https://github.com/SYD-Official/CodexQuotaTray/releases
+定制版发布地址：https://github.com/KemSeet/CodexQuotaTray/releases
 
 Copyright © 2026 SYD-Official.
 本项目基于 MIT License 开源。衍生版本请勿冒充本项目官方发布。

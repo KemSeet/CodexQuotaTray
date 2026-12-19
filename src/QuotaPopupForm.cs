@@ -60,6 +60,8 @@ namespace CodexQuotaTray
         private readonly Rectangle _settingsBounds = new Rectangle(20, 468, 380, 60);
         private readonly Rectangle _exitBounds = new Rectangle(350, 548, 50, 34);
         private readonly Rectangle _backBounds = new Rectangle(18, 18, 38, 38);
+        private readonly Rectangle _widgetLeftBounds = new Rectangle(210, 98, 58, 30);
+        private readonly Rectangle _widgetRightBounds = new Rectangle(274, 98, 58, 30);
         private readonly Rectangle _widgetToggleBounds = new Rectangle(350, 101, 46, 24);
         private readonly Rectangle _appearanceSystemBounds = new Rectangle(222, 214, 56, 25);
         private readonly Rectangle _appearanceDarkBounds = new Rectangle(282, 214, 54, 25);
@@ -85,7 +87,7 @@ namespace CodexQuotaTray
         private readonly Rectangle _glassOpacitySliderBounds = new Rectangle(176, 341, 210, 20);
         private readonly Rectangle _quotaLayoutToggleBounds = new Rectangle(350, 157, 46, 24);
         private readonly Rectangle _completionReminderToggleBounds = new Rectangle(350, 385, 46, 24);
-        private readonly Rectangle _bilibiliBounds = new Rectangle(200, 480, 90, 44);
+        private readonly Rectangle _profileBounds = new Rectangle(200, 480, 90, 44);
         private readonly Rectangle _githubBounds = new Rectangle(300, 480, 96, 44);
         private readonly Rectangle _checkUpdateBounds = new Rectangle(24, 480, 166, 44);
 
@@ -106,6 +108,8 @@ namespace CodexQuotaTray
         private const int HoverRange30 = 8;
         private const int HoverRange5 = 50;
         private const int HoverBack = 9;
+        private const int HoverWidgetLeft = 14;
+        private const int HoverWidgetRight = 15;
         private const int HoverWidgetToggle = 10;
         private const int HoverAppearanceSystem = 11;
         private const int HoverAppearanceDark = 12;
@@ -125,7 +129,7 @@ namespace CodexQuotaTray
         private const int HoverGlassToggle = 42;
         private const int HoverGlassOpacitySlider = 43;
         private const int HoverCheckUpdate = 44;
-        private const int HoverBilibili = 45;
+        private const int HoverProfile = 45;
         private const int HoverGitHub = 46;
         private const int HoverHome = 47;
         private const int HoverQuotaLayoutToggle = 48;
@@ -454,6 +458,8 @@ namespace CodexQuotaTray
             if (_exitBounds.Contains(point)) return HoverExit;
             if (_resetBounds.Contains(point)) return HoverReset;
             if (_homeBounds.Contains(point)) return HoverHome;
+            if (_widgetLeftBounds.Contains(point)) return HoverWidgetLeft;
+            if (_widgetRightBounds.Contains(point)) return HoverWidgetRight;
             if (_widgetToggleBounds.Contains(point)) return HoverWidgetToggle;
             if (_appearanceSystemBounds.Contains(point)) return HoverAppearanceSystem;
             if (_appearanceDarkBounds.Contains(point)) return HoverAppearanceDark;
@@ -481,7 +487,7 @@ namespace CodexQuotaTray
             if (_settings.GlassEnabled && _glassOpacitySliderBounds.Contains(point)) return HoverGlassOpacitySlider;
             if (_glassToggleBounds.Contains(point)) return HoverGlassToggle;
             if (_completionReminderToggleBounds.Contains(point)) return HoverCompletionReminderToggle;
-            if (_bilibiliBounds.Contains(point)) return HoverBilibili;
+            if (_profileBounds.Contains(point)) return HoverProfile;
             if (_githubBounds.Contains(point)) return HoverGitHub;
             if (_checkUpdateBounds.Contains(point) && !_updateBusy) return HoverCheckUpdate;
             return 0;
@@ -856,8 +862,11 @@ namespace CodexQuotaTray
             DrawDivider(graphics, 82);
 
             DrawText(graphics, T("任务栏数字条", "Taskbar meter"), 10, new RectangleF(24, 92, 210, 28), _palette.Text, FontStyle.Regular);
-            DrawText(graphics, _settings.WidgetVisible ? T("显示完整百分比", "Show full percentage") : T("仅保留托盘图标", "Tray icon only"), 8.2f,
-                new RectangleF(24, 114, 250, 20), _palette.Muted, FontStyle.Regular);
+            var position = _settings.WidgetOnRight ? T("靠近系统托盘", "Before system tray") : T("靠近开始按钮", "Before Start");
+            DrawText(graphics, _settings.WidgetVisible ? position : T("仅保留托盘图标", "Tray icon only"), 8.2f,
+                new RectangleF(24, 114, 178, 20), _palette.Muted, FontStyle.Regular);
+            DrawSegment(graphics, _widgetLeftBounds, !_settings.WidgetOnRight, T("左侧", "Left"), HoverWidgetLeft);
+            DrawSegment(graphics, _widgetRightBounds, _settings.WidgetOnRight, T("右侧", "Right"), HoverWidgetRight);
             DrawToggle(graphics, _widgetToggleBounds, _settings.WidgetVisible, HoverWidgetToggle);
             DrawDivider(graphics, 142);
 
@@ -950,9 +959,9 @@ namespace CodexQuotaTray
             var status = _settings.IsEnglish ? _updateStatusEnglish : _updateStatusChinese;
             if (string.IsNullOrWhiteSpace(status)) status = T("尚未检查更新", "Not checked yet");
             DrawText(graphics, status, 8, new RectangleF(160, 447, 236, 25), _palette.Muted, FontStyle.Regular, StringAlignment.Far);
-            DrawText(graphics, T("作者：渡缘笙SYD", "Author: 渡缘笙SYD"), 8.2f,
+            DrawText(graphics, T("作者：KemSeet", "Author: KemSeet"), 8.2f,
                 new RectangleF(24, 447, 130, 25), _palette.Muted, FontStyle.Regular);
-            DrawSegment(graphics, _bilibiliBounds, false, T("B站主页", "Bilibili"), HoverBilibili);
+            DrawSegment(graphics, _profileBounds, false, T("个人主页", "Profile"), HoverProfile);
             DrawSegment(graphics, _githubBounds, false, "GitHub", HoverGitHub);
 
             DrawDivider(graphics, 536);
@@ -1082,7 +1091,8 @@ namespace CodexQuotaTray
             var background = selected ? Color.FromArgb(hovered ? 58 : 40, _palette.Primary) : (hovered ? Blend(_palette.Surface, _palette.Primary, _palette.IsLight ? 0.06f : 0.11f) : _palette.Surface);
             using (var brush = new SolidBrush(background)) graphics.FillRoundedRectangle(brush, bounds, 7);
             using (var pen = new Pen(selected || hovered ? _palette.Primary : _palette.Divider, hovered ? 1.4f : 1f)) graphics.DrawRoundedRectangle(pen, bounds, 7);
-            DrawText(graphics, label, 8.3f, bounds, selected || hovered ? (hovered ? Blend(_palette.Primary, Color.White, 0.12f) : _palette.Primary) : _palette.Muted, selected ? FontStyle.Bold : FontStyle.Regular, StringAlignment.Center);
+            var labelColor = selected || hovered ? Blend(_palette.Primary, _palette.Text, _palette.IsLight ? 0.58f : 0.32f) : _palette.Muted;
+            DrawText(graphics, label, 8.3f, bounds, labelColor, selected ? FontStyle.Bold : FontStyle.Regular, StringAlignment.Center);
         }
 
         private void DrawBackIcon(Graphics graphics)
@@ -1103,6 +1113,12 @@ namespace CodexQuotaTray
         private void HandleSettingsClick(Point point)
         {
             if (_backBounds.Contains(point) || _homeBounds.Contains(point)) { _showSettings = false; Invalidate(); return; }
+            if (_widgetLeftBounds.Contains(point) || _widgetRightBounds.Contains(point))
+            {
+                _settings.WidgetOnRight = _widgetRightBounds.Contains(point);
+                CommitSettings();
+                return;
+            }
             if (_widgetToggleBounds.Contains(point)) { _settings.WidgetVisible = !_settings.WidgetVisible; CommitSettings(); return; }
             if (_quotaLayoutToggleBounds.Contains(point)) { _settings.QuotaPrimaryEmphasis = !_settings.QuotaPrimaryEmphasis; CommitSettings(); return; }
             if (_appearanceSystemBounds.Contains(point)) { _settings.AppearanceMode = "system"; CommitSettings(); return; }
@@ -1136,7 +1152,7 @@ namespace CodexQuotaTray
             if (_glassToggleBounds.Contains(point)) { _settings.GlassEnabled = !_settings.GlassEnabled; CommitSettings(); return; }
             if (_completionReminderToggleBounds.Contains(point)) { _settings.CompletionReminderEnabled = !_settings.CompletionReminderEnabled; CommitSettings(); return; }
             if (_checkUpdateBounds.Contains(point) && !_updateBusy) { Raise(UpdateCheckRequested); return; }
-            if (_bilibiliBounds.Contains(point)) { OpenUrl("https://space.bilibili.com/1266346466"); return; }
+            if (_profileBounds.Contains(point)) { OpenUrl("https://github.com/KemSeet"); return; }
             if (_githubBounds.Contains(point)) OpenUrl(UpdateService.RepositoryUrl);
         }
 

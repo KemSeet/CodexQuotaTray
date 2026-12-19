@@ -11,8 +11,8 @@ namespace CodexQuotaTray
 {
     internal sealed class TaskbarWidgetForm : Form
     {
-        private const int SingleBaseWidth = 97;
-        private const int DualBaseWidth = 122;
+        private const int SingleBaseWidth = 106;
+        private const int DualBaseWidth = 144;
         private const int BaseHeight = 38;
 
         [StructLayout(LayoutKind.Sequential)]
@@ -125,6 +125,8 @@ namespace CodexQuotaTray
             _settings = settings ?? new AppSettings();
             _palette = ThemePalette.FromSettings(_settings);
             BackColor = _palette.Background;
+            // Background quota refreshes use BeginInvoke even when the meter starts hidden.
+            if (!_settings.WidgetVisible && !IsHandleCreated) CreateHandle();
             ApplyScaledSize();
             Reposition();
             Invalidate();
@@ -146,7 +148,7 @@ namespace CodexQuotaTray
 
         public void EnsureOnTop()
         {
-            if (!EnsureTaskbarAttachment()) return;
+            if (!_settings.WidgetVisible || !EnsureTaskbarAttachment()) return;
             if (!Visible) Show();
             Reposition(true);
         }
@@ -205,6 +207,7 @@ namespace CodexQuotaTray
 
         public void Reposition(bool forceZOrder = false)
         {
+            if (!_settings.WidgetVisible) return;
             var taskbar = FindWindow("Shell_TrayWnd", null);
             NativeRect taskbarBounds;
             if (taskbar == IntPtr.Zero || !GetWindowRect(taskbar, out taskbarBounds))
@@ -217,10 +220,17 @@ namespace CodexQuotaTray
             var taskbarWidth = taskbarBounds.Right - taskbarBounds.Left;
             var taskbarHeight = taskbarBounds.Bottom - taskbarBounds.Top;
             var tray = FindWindowEx(taskbar, IntPtr.Zero, "TrayNotifyWnd", null);
-            var hasTray = _hasRefreshedNotificationBounds && _refreshedTaskbarHandle == taskbar &&
-                IntersectsTaskbar(_refreshedNotificationBounds, taskbarBounds);
-            var trayBounds = hasTray ? _refreshedNotificationBounds : new NativeRect();
-            if (!hasTray) hasTray = tray != IntPtr.Zero && GetWindowRect(tray, out trayBounds);
+            // Prefer the live tray edge so icons appearing or disappearing move the meter immediately.
+            var trayBounds = new NativeRect();
+            var hasTray = tray != IntPtr.Zero && GetWindowRect(tray, out trayBounds) &&
+                IntersectsTaskbar(trayBounds, taskbarBounds) && trayBounds.Right > trayBounds.Left &&
+                trayBounds.Bottom > trayBounds.Top;
+            if (!hasTray && _hasRefreshedNotificationBounds && _refreshedTaskbarHandle == taskbar &&
+                IntersectsTaskbar(_refreshedNotificationBounds, taskbarBounds))
+            {
+                trayBounds = _refreshedNotificationBounds;
+                hasTray = true;
+            }
             NativeRect visibleNotificationBounds;
             if (!hasTray &&
                 TryGetVisibleNotificationBounds(taskbar, taskbarBounds, taskbarWidth >= taskbarHeight, out visibleNotificationBounds))
@@ -232,30 +242,20 @@ namespace CodexQuotaTray
             var hasTaskButtons = _hasRefreshedTaskButtonBounds && _refreshedTaskbarHandle == taskbar &&
                 IntersectsTaskbar(_refreshedTaskButtonBounds, taskbarBounds);
             taskButtonBounds = hasTaskButtons ? _refreshedTaskButtonBounds : new NativeRect();
-            if (!hasTaskButtons)
+            if (!hasTaskButtons && !_settings.WidgetOnRight)
                 hasTaskButtons = TryGetTaskButtonBounds(taskbar, taskbarBounds, taskbarWidth >= taskbarHeight, out taskButtonBounds);
 
-            int x;
-            int y;
-            if (taskbarWidth >= taskbarHeight)
-            {
-                var taskButtonX = hasTaskButtons ? taskButtonBounds.Left - Width - 8 : int.MinValue;
-                x = taskButtonX >= taskbarBounds.Left + 4
-                    ? CalculateLeadingPlacement(taskbarBounds.Left, taskbarBounds.Right, Width, taskButtonBounds.Left, 8)
-                    : (hasTray ? trayBounds.Left - Width - 8 : taskbarBounds.Right - Width - 190);
-                y = taskbarBounds.Top + Math.Max(0, (taskbarHeight - Height) / 2) + Math.Max(1, (int)Math.Round(_dpiScale));
-                y = Math.Min(y, taskbarBounds.Bottom - Height - 1);
-                x = Math.Max(taskbarBounds.Left + 4, Math.Min(x, taskbarBounds.Right - Width - 4));
-            }
-            else
-            {
-                x = taskbarBounds.Left + Math.Max(0, (taskbarWidth - Width) / 2);
-                var taskButtonY = hasTaskButtons ? taskButtonBounds.Top - Height - 8 : int.MinValue;
-                y = taskButtonY >= taskbarBounds.Top + 4
-                    ? CalculateLeadingPlacement(taskbarBounds.Top, taskbarBounds.Bottom, Height, taskButtonBounds.Top, 8)
-                    : (hasTray ? trayBounds.Top - Height - 8 : taskbarBounds.Bottom - Height - 190);
-                y = Math.Max(taskbarBounds.Top + 4, Math.Min(y, taskbarBounds.Bottom - Height - 4));
-            }
+            var horizontal = taskbarWidth >= taskbarHeight;
+            var gap = (int)Math.Round(8 * _dpiScale);
+            var position = CalculatePlacement(
+                horizontal ? taskbarBounds.Left : taskbarBounds.Top,
+                horizontal ? taskbarBounds.Right : taskbarBounds.Bottom,
+                horizontal ? Width : Height,
+                hasTaskButtons ? (horizontal ? taskButtonBounds.Left : taskButtonBounds.Top) : (int?)null,
+                hasTray ? (horizontal ? trayBounds.Left : trayBounds.Top) : (int?)null,
+                _settings.WidgetOnRight, gap);
+            var x = horizontal ? position : taskbarBounds.Left + Math.Max(0, (taskbarWidth - Width) / 2);
+            var y = horizontal ? taskbarBounds.Top + Math.Max(0, (taskbarHeight - Height) / 2) : position;
 
             NativeRect currentBounds;
             const int extendedStyle = -20;
@@ -280,9 +280,11 @@ namespace CodexQuotaTray
                 noActivate | showWindow);
         }
 
-        internal static int CalculateLeadingPlacement(int taskbarStart, int taskbarEnd, int widgetExtent, int leadingEdge, int gap)
+        internal static int CalculatePlacement(int start, int end, int extent, int? buttons, int? tray, bool onRight, int gap)
         {
-            return Math.Max(taskbarStart + 4, Math.Min(leadingEdge - widgetExtent - gap, taskbarEnd - widgetExtent - 4));
+            var edge = !onRight && buttons.HasValue && buttons.Value - extent - gap >= start + 4
+                ? buttons.Value : tray ?? (end - 190);
+            return Math.Max(start + 4, Math.Min(edge - extent - gap, end - extent - 4));
         }
 
         private static bool TryGetTaskButtonBounds(
@@ -475,81 +477,74 @@ namespace CodexQuotaTray
         {
             base.OnPaint(e);
             var graphics = e.Graphics;
-            graphics.SmoothingMode = SmoothingMode.AntiAlias;
-            graphics.PixelOffsetMode = PixelOffsetMode.HighQuality;
-            graphics.TextRenderingHint = System.Drawing.Text.TextRenderingHint.ClearTypeGridFit;
             var scale = GetDrawingScale();
-            graphics.ScaleTransform(scale, scale);
-
+            var width = GetBaseWidth();
             var accent = _active ? _palette.QuotaColor(_fiveHourRemainingPercent) : _palette.Faint;
             var weeklyAccent = _active ? _palette.QuotaColor(_weeklyRemainingPercent) : _palette.Faint;
-            var baseWidth = GetBaseWidth();
-            var backgroundColor = _hovered ? Blend(_palette.Background, _palette.Primary, _palette.IsLight ? 0.06f : 0.09f) : _palette.Background;
-            var borderColor = _hovered ? Blend(_palette.Divider, _palette.Primary, 0.45f) : _palette.Divider;
-            using (var background = new SolidBrush(backgroundColor))
-            using (var border = new Pen(borderColor))
-            {
-                graphics.FillRoundedRectangle(background, new Rectangle(0, 0, baseWidth - 1, BaseHeight - 1), 8);
-                graphics.DrawRoundedRectangle(border, new Rectangle(0, 0, baseWidth - 1, BaseHeight - 1), 8);
-            }
+            var background = _hovered ? Blend(_palette.Background, _palette.Primary, _palette.IsLight ? 0.06f : 0.09f) : _palette.Background;
+            var border = _hovered ? Blend(_palette.Divider, _palette.Primary, 0.45f) : _palette.Divider;
 
-            using (var trackPen = new Pen(_palette.Track, 3f))
-            using (var fillPen = new Pen(accent, 3f))
-            {
-                trackPen.StartCap = trackPen.EndCap = LineCap.Round;
-                fillPen.StartCap = fillPen.EndCap = LineCap.Round;
-                var ring = new RectangleF(9, 8, 25, 25);
-                graphics.DrawArc(trackPen, ring, -90, 359.9f);
-                if (_active && _fiveHourRemainingPercent > 0)
-                {
-                    graphics.DrawArc(fillPen, ring, -90, 360f * _fiveHourRemainingPercent / 100f);
-                }
-            }
+            var state = graphics.Save();
+            graphics.SmoothingMode = SmoothingMode.AntiAlias;
+            graphics.PixelOffsetMode = PixelOffsetMode.HighQuality;
+            graphics.ScaleTransform(scale, scale);
+            graphics.Clear(background);
+            using (var path = GraphicsExtensions.CreateRoundedPath(new RectangleF(0.5f, 0.5f, width - 1, BaseHeight - 1), 8))
+            using (var pen = new Pen(border))
+                graphics.DrawPath(pen, path);
 
+            DrawRing(graphics, 23, 28, 3, accent, _active ? _fiveHourRemainingPercent : 0);
             if (_active && _fiveHourTimeRemainingPercent >= 0)
-            {
-                using (var trackPen = new Pen(_palette.Faint, 1.6f))
-                using (var fillPen = new Pen(_palette.Secondary, 1.6f))
-                {
-                    trackPen.StartCap = trackPen.EndCap = LineCap.Round;
-                    fillPen.StartCap = fillPen.EndCap = LineCap.Round;
-                    var ring = new RectangleF(13, 12, 17, 17);
-                    graphics.DrawArc(trackPen, ring, -90, 359.9f);
-                    if (_fiveHourTimeRemainingPercent > 0)
-                        graphics.DrawArc(fillPen, ring, -90, 360f * _fiveHourTimeRemainingPercent / 100f);
-                }
-            }
-
+                DrawRing(graphics, 23, 19, 2, _palette.Secondary, _fiveHourTimeRemainingPercent);
             if (_hasWeeklyWindow)
-            {
-                using (var trackPen = new Pen(_palette.Track, 2.2f))
-                using (var fillPen = new Pen(weeklyAccent, 2.2f))
-                {
-                    trackPen.StartCap = trackPen.EndCap = LineCap.Round;
-                    fillPen.StartCap = fillPen.EndCap = LineCap.Round;
-                    var ring = new RectangleF(96, 10, 17, 17);
-                    graphics.DrawArc(trackPen, ring, -90, 359.9f);
-                    if (_active && _weeklyRemainingPercent > 0)
-                        graphics.DrawArc(fillPen, ring, -90, 360f * _weeklyRemainingPercent / 100f);
-                }
-            }
+                DrawRing(graphics, 121, 28, 2.5f, weeklyAccent, _active ? _weeklyRemainingPercent : 0);
+            graphics.Restore(state);
 
+            // Hint glyphs at the final pixel size, without ClearType colour fringes on small text.
+            graphics.TextRenderingHint = System.Drawing.Text.TextRenderingHint.AntiAliasGridFit;
             var value = _active ? _fiveHourRemainingPercent + "%" : "--%";
-            var resetHours = _active ? FormatResetHours(_fiveHourResetsAt, DateTimeOffset.Now) : "--H";
-            var fontScale = _settings.FontScalePercent / 100f;
-            using (var valueFont = new Font("Segoe UI", 12.5f * 96f / 72f * fontScale, FontStyle.Bold, GraphicsUnit.Pixel))
-            using (var labelFont = new Font("Segoe UI", 6.8f * 96f / 72f * fontScale, FontStyle.Regular, GraphicsUnit.Pixel))
-            using (var weeklyFont = new Font("Segoe UI", 5.8f * 96f / 72f * fontScale, FontStyle.Bold, GraphicsUnit.Pixel))
-            using (var valueBrush = new SolidBrush(_palette.Text))
-            using (var labelBrush = new SolidBrush(_active ? accent : _palette.Muted))
-            using (var weeklyBrush = new SolidBrush(_active ? weeklyAccent : _palette.Muted))
+            var reset = _active ? FormatResetHours(_fiveHourResetsAt, DateTimeOffset.Now) : "OFFLINE";
+            DrawLabel(graphics, value, 72, 11, 60, 18, FontStyle.Bold, _palette.Text);
+            DrawLabel(graphics, reset, 72, 28, 60, 12, FontStyle.Regular, _palette.Muted);
+            if (_hasWeeklyWindow)
+                DrawLabel(graphics, _weeklyRemainingPercent.ToString(CultureInfo.InvariantCulture),
+                    121, 19, 24, 12, FontStyle.Bold, _palette.Text);
+        }
+
+        private void DrawRing(Graphics graphics, float centerX, float diameter, float thickness, Color color, int percent)
+        {
+            var ring = new RectangleF(centerX - diameter / 2, (BaseHeight - diameter) / 2, diameter, diameter);
+            using (var track = new Pen(_palette.Track, thickness))
+                graphics.DrawEllipse(track, ring);
+            if (percent <= 0) return;
+            using (var fill = new Pen(color, thickness))
             {
-                graphics.DrawString(value, valueFont, valueBrush, new RectangleF(42, 2, 52, 25));
-                graphics.DrawString(_active ? resetHours : "OFFLINE", labelFont, labelBrush, new RectangleF(43, 23, 48, 14));
-                if (_hasWeeklyWindow)
+                fill.StartCap = fill.EndCap = LineCap.Round;
+                if (percent >= 100) graphics.DrawEllipse(fill, ring);
+                else graphics.DrawArc(fill, ring, -90, 3.6f * percent);
+            }
+        }
+
+        private void DrawLabel(Graphics graphics, string text, int centerX, int centerY, int maxWidth,
+            int pixels, FontStyle style, Color color)
+        {
+            var scale = GetDrawingScale();
+            var size = (int)Math.Round(pixels * scale * _settings.FontScalePercent / 100f);
+            var center = new PointF((int)Math.Round(centerX * scale), (int)Math.Round(centerY * scale));
+            using (var brush = new SolidBrush(color))
+            using (var format = new StringFormat(StringFormat.GenericTypographic))
+            {
+                format.Alignment = format.LineAlignment = StringAlignment.Center;
+                format.FormatFlags |= StringFormatFlags.NoWrap;
+                for (; size >= 5; size--)
                 {
-                    using (var format = new StringFormat { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Center })
-                        graphics.DrawString(_weeklyRemainingPercent.ToString(CultureInfo.InvariantCulture), weeklyFont, weeklyBrush, new RectangleF(95, 9, 20, 20), format);
+                    using (var font = new Font("Segoe UI", size, style, GraphicsUnit.Pixel))
+                    {
+                        if (graphics.MeasureString(text, font, PointF.Empty, format).Width > maxWidth * scale && size > 5)
+                            continue;
+                        graphics.DrawString(text, font, brush, center, format);
+                        break;
+                    }
                 }
             }
         }
@@ -565,7 +560,7 @@ namespace CodexQuotaTray
         {
             using (var path = GraphicsExtensions.CreateRoundedPath(
                 new RectangleF(0, 0, Width, Height),
-                Math.Max(8f, 8f * GetDrawingScale())))
+                8f * GetDrawingScale()))
             {
                 Region = new Region(path);
             }

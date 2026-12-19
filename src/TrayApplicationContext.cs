@@ -311,6 +311,11 @@ namespace CodexQuotaTray
             if (result == null || result.Release == null)
             {
                 _updateBusy = false;
+                if (result != null && result.FailureKind == UpdateFailureKind.NoRelease)
+                {
+                    _popup.SetUpdateStatus("未找到正式版本", "No stable release found", false);
+                    return;
+                }
                 var network = result != null && result.FailureKind == UpdateFailureKind.Network;
                 _popup.SetUpdateStatus(
                     network ? "网络原因：无法连接 GitHub" : "检查更新失败",

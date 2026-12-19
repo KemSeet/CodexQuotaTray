@@ -23,6 +23,7 @@ namespace CodexQuotaTray
         }
 
         public bool WidgetVisible { get; set; }
+        public bool WidgetOnRight { get; set; }
         public bool QuotaPrimaryEmphasis { get; set; }
         public bool CompletionReminderEnabled { get; set; }
         public bool GlassEnabled { get; set; }
@@ -50,6 +51,7 @@ namespace CodexQuotaTray
         public void Reset()
         {
             WidgetVisible = true;
+            WidgetOnRight = true;
             QuotaPrimaryEmphasis = true;
             CompletionReminderEnabled = false;
             GlassEnabled = true;
@@ -86,6 +88,7 @@ namespace CodexQuotaTray
 
                 bool widgetVisible;
                 if (TryGet(values, "WidgetVisible", out widgetVisible)) settings.WidgetVisible = widgetVisible;
+                if (TryGet(values, "WidgetOnRight", out widgetVisible)) settings.WidgetOnRight = widgetVisible;
                 if (TryGet(values, "QuotaPrimaryEmphasis", out widgetVisible)) settings.QuotaPrimaryEmphasis = widgetVisible;
                 if (TryGet(values, "CompletionReminderEnabled", out widgetVisible)) settings.CompletionReminderEnabled = widgetVisible;
                 if (TryGet(values, "GlassEnabled", out widgetVisible)) settings.GlassEnabled = widgetVisible;
@@ -126,6 +129,7 @@ namespace CodexQuotaTray
             File.WriteAllLines(path, new[]
             {
                 "WidgetVisible=" + WidgetVisible,
+                "WidgetOnRight=" + WidgetOnRight,
                 "QuotaPrimaryEmphasis=" + QuotaPrimaryEmphasis,
                 "CompletionReminderEnabled=" + CompletionReminderEnabled,
                 "GlassEnabled=" + GlassEnabled,

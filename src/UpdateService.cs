@@ -13,6 +13,7 @@ namespace CodexQuotaTray
     internal enum UpdateFailureKind
     {
         None,
+        NoRelease,
         Network,
         Service,
         InvalidResponse,
@@ -47,8 +48,9 @@ namespace CodexQuotaTray
     internal static class UpdateService
     {
         private const long MaximumUpdateBytes = 128L * 1024L * 1024L;
-        internal const string RepositoryUrl = "https://github.com/SYD-Official/CodexQuotaTray";
-        internal const string LatestReleaseApi = "https://api.github.com/repos/SYD-Official/CodexQuotaTray/releases/latest";
+        private const string Repository = "KemSeet/CodexQuotaTray";
+        internal const string RepositoryUrl = "https://github.com/" + Repository;
+        internal const string LatestReleaseApi = "https://api.github.com/repos/" + Repository + "/releases/latest";
 
         internal static UpdateCheckResult CheckLatest()
         {
@@ -65,7 +67,12 @@ namespace CodexQuotaTray
             }
             catch (WebException exception)
             {
-                return FromWebException(exception);
+                using (var response = exception.Response as HttpWebResponse)
+                {
+                    if (response != null && response.StatusCode == HttpStatusCode.NotFound)
+                        return new UpdateCheckResult { FailureKind = UpdateFailureKind.NoRelease };
+                    return FromWebException(exception);
+                }
             }
             catch (Exception exception)
             {
@@ -105,10 +112,9 @@ namespace CodexQuotaTray
 
                 if (selected == null) return Invalid("没有找到与版本号匹配的 Windows 程序文件。");
                 var downloadUrl = AsString(Get(selected, "browser_download_url"));
-                Uri uri;
-                if (!Uri.TryCreate(downloadUrl, UriKind.Absolute, out uri) ||
-                    uri.Scheme != Uri.UriSchemeHttps || !uri.Host.Equals("github.com", StringComparison.OrdinalIgnoreCase))
-                    return Invalid("GitHub 返回了无效的下载地址。");
+                var expectedUrl = RepositoryUrl + "/releases/download/" + normalizedTag + "/" + expectedName;
+                if (!string.Equals(downloadUrl, expectedUrl, StringComparison.Ordinal))
+                    return Invalid("下载地址与更新仓库、版本或文件名不匹配。");
 
                 var digest = AsString(Get(selected, "digest"));
                 if (!IsValidSha256Digest(digest)) return Invalid("GitHub 发布文件没有可用的 SHA-256 摘要。");

@@ -90,7 +90,13 @@ internal static class ParserTests
         Assert(usage.Tokens == 123456, "应保留本地 token 累计值");
         Assert(usage.CapturedAt.UtcDateTime == new DateTime(2026, 8, 10, 10, 27, 30, 353, DateTimeKind.Utc), "应保留 token 活动时间");
 
-        const string releaseJson = "{\"tag_name\":\"v1.8.0\",\"html_url\":\"https://github.com/SYD-Official/CodexQuotaTray/releases/tag/v1.8.0\",\"assets\":[{\"name\":\"CodexQuotaTray-v1.8.0.exe\",\"browser_download_url\":\"https://github.com/SYD-Official/CodexQuotaTray/releases/download/v1.8.0/CodexQuotaTray-v1.8.0.exe\",\"size\":123,\"digest\":\"sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"}]}";
+        const string releaseJson = "{\"tag_name\":\"v1.8.0\",\"html_url\":\"https://github.com/KemSeet/CodexQuotaTray/releases/tag/v1.8.0\",\"assets\":[{\"name\":\"CodexQuotaTray-v1.8.0.exe\",\"browser_download_url\":\"https://github.com/KemSeet/CodexQuotaTray/releases/download/v1.8.0/CodexQuotaTray-v1.8.0.exe\",\"size\":123,\"digest\":\"sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"}]}";
+        Assert(UpdateService.LatestReleaseApi == "https://api.github.com/repos/KemSeet/CodexQuotaTray/releases/latest",
+            "应只查询定制仓库的最新正式版本");
+        Assert(UpdateService.ParseLatestRelease(releaseJson.Replace("KemSeet/CodexQuotaTray/releases/download", "SYD-Official/CodexQuotaTray/releases/download")).Release == null,
+            "应拒绝原仓库的下载地址");
+        Assert(UpdateService.ParseLatestRelease(releaseJson.Replace("download/v1.8.0/", "download/v1.7.0/")).Release == null,
+            "应拒绝版本不匹配的下载地址");
         var release = UpdateService.ParseLatestRelease(releaseJson);
         Assert(release.Release != null && release.Release.Version == new Version(1, 8, 0), "应能解析 GitHub 最新版本");
         Assert(release.Release.AssetName == "CodexQuotaTray-v1.8.0.exe", "应选择版本号完全匹配的程序文件");

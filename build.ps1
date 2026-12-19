@@ -4,7 +4,7 @@ $projectRoot = Split-Path -Parent $MyInvocation.MyCommand.Path
 $compiler = 'C:\Windows\Microsoft.NET\Framework64\v4.0.30319\csc.exe'
 $buildDirectory = Join-Path $projectRoot 'build'
 $distributionDirectory = Join-Path $projectRoot 'dist'
-$appVersion = '2.6.0'
+$appVersion = '2.6.1'
 $outputName = "CodexQuotaTray-v$appVersion.exe"
 $readmeOutputName = "CodexQuotaTray-v$appVersion-README.txt"
 $iconPath = Join-Path $buildDirectory 'CodexQuotaTray.ico'
@@ -74,8 +74,30 @@ $readmeContent = $readmeTemplate `
     -replace '\{\{FILE_NAME\}\}', $outputName `
     -replace '\{\{FILE_SIZE\}\}', (Get-Item $outputPath).Length.ToString() `
     -replace '\{\{SHA256\}\}', (Get-FileHash $outputPath -Algorithm SHA256).Hash
+$readmeContent += "`r`n`r`n" + (Get-Content (Join-Path $projectRoot 'LICENSE') -Raw -Encoding UTF8)
 [System.IO.File]::WriteAllText(
     (Join-Path $distributionDirectory $readmeOutputName),
     $readmeContent,
     (New-Object System.Text.UTF8Encoding($true)))
+# Remove only the preceding version's distribution files after a successful build.
+$previous = Get-ChildItem -LiteralPath $distributionDirectory -File | ForEach-Object {
+    if ($_.Name -cmatch '^CodexQuotaTray-v(\d+\.\d+\.\d+)\.exe$') {
+        $version = $null
+        if ([version]::TryParse($Matches[1], [ref]$version) -and $version -lt [version]$appVersion) {
+            $version
+        }
+    }
+} | Sort-Object -Descending | Select-Object -First 1
+if ($previous) {
+    $previousExe = Join-Path $distributionDirectory "CodexQuotaTray-v$previous.exe"
+    $previousReadme = Join-Path $distributionDirectory "CodexQuotaTray-v$previous-README.txt"
+    try {
+        Remove-Item -LiteralPath $previousExe
+        if (Test-Path -LiteralPath $previousReadme -PathType Leaf) {
+            Remove-Item -LiteralPath $previousReadme
+        }
+    } catch {
+        Write-Warning "Could not clean up v$previous. $($_.Exception.Message)"
+    }
+}
 Write-Host "Build complete: $distributionDirectory\$outputName"

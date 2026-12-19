@@ -243,7 +243,7 @@ internal static class PreviewHarness
             {
                 form.ApplySettings(new AppSettings { AppearanceMode = "dark", Language = "zh" });
                 form.ShowPreviewPage(2);
-                form.SetUpdateStatus("当前已是最新版本 v2.6.0", "You are up to date · v2.6.0", false);
+                form.SetUpdateStatus("当前已是最新版本 v2.6.1", "You are up to date · v2.6.1", false);
                 form.SetPreviewHint(0);
                 SaveForm(form, args[16]);
             }
@@ -300,11 +300,11 @@ internal static class PreviewHarness
             }
             Application.DoEvents();
             Console.WriteLine("WIDGET=" + widget.GetAnchorBounds());
-            var initial = TaskbarWidgetForm.CalculateLeadingPlacement(0, 1920, 146, 600, 8);
-            var afterOpen = TaskbarWidgetForm.CalculateLeadingPlacement(0, 1920, 146, 500, 8);
-            var afterClose = TaskbarWidgetForm.CalculateLeadingPlacement(0, 1920, 146, 650, 8);
-            Console.WriteLine("SIMULATED_INITIAL=" + initial + " AFTER_OPEN_TWO=" + afterOpen + " AFTER_CLOSE=" + afterClose);
-            if (afterOpen >= initial || afterClose <= initial) return 3;
+            var left = TaskbarWidgetForm.CalculatePlacement(0, 2560, 144, 882, 2211, false, 8);
+            var right = TaskbarWidgetForm.CalculatePlacement(0, 2560, 144, 882, 2211, true, 8);
+            var shifted = TaskbarWidgetForm.CalculatePlacement(0, 2560, 144, 800, 2179, true, 8);
+            var noRoom = TaskbarWidgetForm.CalculatePlacement(0, 2560, 144, 0, 2211, false, 8);
+            if (left != 730 || right != 2059 || shifted != right - 32 || noRoom != right) return 3;
 
             var taskbar = AutomationElement.RootElement.FindFirst(
                 TreeScope.Children,
