@@ -20,19 +20,22 @@ namespace CodexQuotaTray
             public StringAlignment Alignment;
         }
 
-        internal static Bitmap Render(int width, int height, IList<TextItem> items, float scale)
+        internal static Bitmap Render(int width, int height, IList<TextItem> items, float scale, Color outline, Media.FontFamily customFamily)
         {
+            var family = customFamily ?? new Media.FontFamily("Microsoft YaHei UI");
+            var symbols = new Media.FontFamily("Segoe UI Symbol");
             var visual = new Media.DrawingVisual();
             Media.TextOptions.SetTextRenderingMode(visual, Media.TextRenderingMode.Grayscale);
-            Media.TextOptions.SetTextFormattingMode(visual, Media.TextFormattingMode.Display);
+            Media.TextOptions.SetTextFormattingMode(visual, customFamily == null ? Media.TextFormattingMode.Display : Media.TextFormattingMode.Ideal);
             Media.TextOptions.SetTextHintingMode(visual, Media.TextHintingMode.Fixed);
             using (var context = visual.RenderOpen())
             {
+                var edge = new Media.SolidColorBrush(Media.Color.FromArgb(outline.A, outline.R, outline.G, outline.B));
                 foreach (var item in items)
                 {
                     var weight = (item.Style & FontStyle.Bold) != 0 ? System.Windows.FontWeights.Bold : System.Windows.FontWeights.Normal;
                     var style = (item.Style & FontStyle.Italic) != 0 ? System.Windows.FontStyles.Italic : System.Windows.FontStyles.Normal;
-                    var typeface = new Media.Typeface(new Media.FontFamily("Microsoft YaHei UI"), style, weight, System.Windows.FontStretches.Normal);
+                    var typeface = new Media.Typeface(family, style, customFamily == null ? weight : System.Windows.FontWeights.Normal, System.Windows.FontStretches.Normal);
                     var brush = new Media.SolidColorBrush(Media.Color.FromArgb(item.Color.A, item.Color.R, item.Color.G, item.Color.B));
                     var formatted = new Media.FormattedText(item.Text ?? string.Empty, CultureInfo.CurrentUICulture,
                         System.Windows.FlowDirection.LeftToRight, typeface, item.Size * 96f / 72f * scale, brush, 1d)
@@ -44,8 +47,24 @@ namespace CodexQuotaTray
                             ? System.Windows.TextAlignment.Center
                             : (item.Alignment == StringAlignment.Far ? System.Windows.TextAlignment.Right : System.Windows.TextAlignment.Left)
                     };
+                    if (customFamily != null)
+                    {
+                        // HYWenHei 85W lacks these three symbols. Keep the surrounding text in the selected face.
+                        for (int i = 0; i < formatted.Text.Length; i++)
+                            if ("›⌛✓".IndexOf(formatted.Text[i]) >= 0) formatted.SetFontFamily(symbols, i, 1);
+                    }
                     var x = Math.Round(item.Bounds.X * scale);
                     var y = Math.Round(item.Bounds.Y * scale + Math.Max(0d, (item.Bounds.Height * scale - formatted.Height) / 2d));
+                    // Keep small labels legible against high-contrast backgrounds at low opacity.
+                    if (outline.A > 0 && (outline.R == 0 ? item.Color.GetBrightness() > 0.45f : item.Color.GetBrightness() < 0.55f))
+                    {
+                        formatted.SetForegroundBrush(edge);
+                        context.DrawText(formatted, new System.Windows.Point(x - 1, y));
+                        context.DrawText(formatted, new System.Windows.Point(x + 1, y));
+                        context.DrawText(formatted, new System.Windows.Point(x, y - 1));
+                        context.DrawText(formatted, new System.Windows.Point(x, y + 1));
+                        formatted.SetForegroundBrush(brush);
+                    }
                     context.DrawText(formatted, new System.Windows.Point(x, y));
                 }
             }

@@ -64,6 +64,7 @@ namespace CodexQuotaTray
         private float _dpiScale = 1f;
         private AppSettings _settings = new AppSettings();
         private ThemePalette _palette;
+        private FontFamily _labelFamily;
         private IntPtr _taskbarHandle;
         private bool _hovered;
         private bool _displayEnabled = true;
@@ -121,8 +122,9 @@ namespace CodexQuotaTray
             Invalidate();
         }
 
-        public void ApplySettings(AppSettings settings)
+        public void ApplySettings(AppSettings settings, FontFamily labelFamily = null)
         {
+            _labelFamily = labelFamily;
             _settings = settings ?? new AppSettings();
             _palette = ThemePalette.FromSettings(_settings);
             BackColor = _palette.Background;
@@ -552,7 +554,9 @@ namespace CodexQuotaTray
                 format.FormatFlags |= StringFormatFlags.NoWrap;
                 for (; size >= 5; size--)
                 {
-                    using (var font = new Font("Segoe UI", size, style, GraphicsUnit.Pixel))
+                    using (var font = _labelFamily == null
+                        ? new Font("Segoe UI", size, style, GraphicsUnit.Pixel)
+                        : new Font(_labelFamily, size, FontStyle.Regular, GraphicsUnit.Pixel))
                     {
                         if (graphics.MeasureString(text, font, PointF.Empty, format).Width > maxWidth * scale && size > 5)
                             continue;

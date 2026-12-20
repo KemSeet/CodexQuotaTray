@@ -4,7 +4,7 @@ $projectRoot = Split-Path -Parent $MyInvocation.MyCommand.Path
 $compiler = 'C:\Windows\Microsoft.NET\Framework64\v4.0.30319\csc.exe'
 $buildDirectory = Join-Path $projectRoot 'build'
 $distributionDirectory = Join-Path $projectRoot 'dist'
-$appVersion = '2.7.0'
+$appVersion = '2.7.2'
 $outputName = "CodexQuotaTray-v$appVersion.exe"
 $readmeOutputName = "CodexQuotaTray-v$appVersion-README.txt"
 $iconPath = Join-Path $buildDirectory 'CodexQuotaTray.ico'
@@ -59,6 +59,7 @@ if ($LASTEXITCODE -ne 0) { throw 'Test program compilation failed.' }
 $previewSources = @(
     "$projectRoot\src\AcrylicEffect.cs",
     "$projectRoot\src\LayeredTextOverlay.cs",
+    "$projectRoot\src\LocalFont.cs",
     "$projectRoot\src\AppSettings.cs",
     "$projectRoot\src\Models.cs",
     "$projectRoot\src\CodexDesktop.cs",

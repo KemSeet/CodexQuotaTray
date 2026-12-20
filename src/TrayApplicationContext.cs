@@ -67,7 +67,7 @@ namespace CodexQuotaTray
 
             _widget = new TaskbarWidgetForm();
             _widget.SetVisible(false);
-            _widget.ApplySettings(_settings);
+            _widget.ApplySettings(_settings, _popup.LabelFamily);
             _lastTrayAnchor = new Rectangle(Cursor.Position.X - 1, Cursor.Position.Y - 1, 3, 3);
             _widget.Click += delegate { AcknowledgeCompletionReminder(); TogglePopup(_widget.GetAnchorBounds()); };
 
@@ -85,7 +85,7 @@ namespace CodexQuotaTray
             _widget.ContextMenuStrip = menu;
 
             var palette = ThemePalette.FromSettings(_settings);
-            _currentIcon = RingIconFactory.Create(0, false, palette);
+            _currentIcon = RingIconFactory.Create(0, false, palette, false, _popup.LabelFamily);
             _notifyIcon = new NotifyIcon
             {
                 Icon = _currentIcon,
@@ -161,7 +161,7 @@ namespace CodexQuotaTray
         {
             _popup.ApplySettings(_settings);
             _widget.SetVisible(ShowWidget);
-            _widget.ApplySettings(_settings);
+            _widget.ApplySettings(_settings, _popup.LabelFamily);
             _notifyIcon.Visible = ShowTray;
             _widgetGuardTimer.Enabled = Active || ShowWidget;
             UpdateLanguage();
@@ -244,7 +244,7 @@ namespace CodexQuotaTray
                     ? result.Snapshot.ReserveWindow
                     : result.Snapshot.Windows.OrderBy(item => item.RemainingPercent).FirstOrDefault());
             var remaining = window == null ? 0 : window.RemainingPercent;
-            ReplaceIcon(RingIconFactory.Create(remaining, active, palette, _hasCompletionUnread && _completionFlashPhase));
+            ReplaceIcon(RingIconFactory.Create(remaining, active, palette, _hasCompletionUnread && _completionFlashPhase, _popup.LabelFamily));
 
             if (!result.IsCodexRunning)
                 SetTooltip(T("Codex 未运行 · 不会自动启动 Codex", "Codex is not running · It will not be started"));
@@ -466,8 +466,8 @@ namespace CodexQuotaTray
             var menu = _notifyIcon.ContextMenuStrip;
             _notifyIcon.Dispose();
             menu.Dispose();
-            _popup.Dispose();
             _widget.Dispose();
+            _popup.Dispose();
             if (_currentIcon != null) _currentIcon.Dispose();
         }
     }

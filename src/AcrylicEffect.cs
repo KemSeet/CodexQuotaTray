@@ -1,6 +1,7 @@
 using System;
 using System.Drawing;
 using System.Runtime.InteropServices;
+using Microsoft.Win32;
 
 namespace CodexQuotaTray
 {
@@ -23,49 +24,90 @@ namespace CodexQuotaTray
             public int Size;
         }
 
+        [StructLayout(LayoutKind.Sequential, Pack = 1)]
+        private struct BlendFunction
+        {
+            public byte Operation, Flags, SourceAlpha, AlphaFormat;
+        }
+
         [DllImport("user32.dll")]
         private static extern int SetWindowCompositionAttribute(IntPtr window, ref WindowCompositionAttributeData data);
-
         [DllImport("dwmapi.dll")]
         private static extern int DwmSetWindowAttribute(IntPtr window, int attribute, ref int value, int size);
+        [DllImport("user32.dll")]
+        private static extern int GetWindowLong(IntPtr window, int index);
+        [DllImport("user32.dll")]
+        private static extern int SetWindowLong(IntPtr window, int index, int style);
+        [DllImport("user32.dll", SetLastError = true)]
+        private static extern bool UpdateLayeredWindow(IntPtr window, IntPtr destination, IntPtr location,
+            ref Size size, IntPtr source, ref Point origin, int colorKey, ref BlendFunction blend, int flags);
+        [DllImport("gdi32.dll")]
+        private static extern IntPtr CreateCompatibleDC(IntPtr screen);
+        [DllImport("gdi32.dll")]
+        private static extern IntPtr SelectObject(IntPtr dc, IntPtr bitmap);
+        [DllImport("gdi32.dll")]
+        private static extern bool DeleteObject(IntPtr bitmap);
+        [DllImport("gdi32.dll")]
+        private static extern bool DeleteDC(IntPtr dc);
 
-        internal static bool Apply(IntPtr window, bool enabled, int opacityPercent, Color tint)
+        internal static bool Apply(IntPtr window, bool enabled, out bool blurEnabled)
         {
-            if (window == IntPtr.Zero) return false;
-            ConfigureRoundedCorners(window);
+            const int extendedStyle = -20, layered = 0x80000;
+            var style = GetWindowLong(window, extendedStyle);
+            var next = enabled ? style | layered : style & ~layered;
+            if (next != style) SetWindowLong(window, extendedStyle, next);
+            var active = enabled && (GetWindowLong(window, extendedStyle) & layered) != 0;
+            blurEnabled = SetBackdrop(window, active && TransparencyEnabled());
+            return active;
+        }
 
-            var policy = new AccentPolicy
+        private static bool TransparencyEnabled()
+        {
+            try
             {
-                State = enabled ? 4 : 0,
-                Flags = enabled ? 2 : 0,
-                GradientColor = enabled ? ToAbgr(GetEffectiveOpacity(opacityPercent, tint), GetGlassTint(tint)) : 0,
-                AnimationId = 0
-            };
+                using (var key = Registry.CurrentUser.OpenSubKey(@"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize"))
+                    return key == null || Convert.ToInt32(key.GetValue("EnableTransparency", 1)) != 0;
+            }
+            catch { return false; }
+        }
+
+        private static bool SetBackdrop(IntPtr window, bool enabled)
+        {
+            // Let the compositor blur the desktop. Tint is applied once, in the foreground bitmap.
+            var policy = new AccentPolicy { State = enabled ? 4 : 0, Flags = enabled ? 2 : 0,
+                GradientColor = enabled ? 0x01000000 : 0 };
             var size = Marshal.SizeOf(typeof(AccentPolicy));
             var pointer = Marshal.AllocHGlobal(size);
             try
             {
                 Marshal.StructureToPtr(policy, pointer, false);
                 var data = new WindowCompositionAttributeData { Attribute = 19, Data = pointer, Size = size };
-                if (SetWindowCompositionAttribute(window, ref data) != 0) return true;
+                return SetWindowCompositionAttribute(window, ref data) != 0 && enabled;
             }
-            catch
+            catch (EntryPointNotFoundException) { return false; }
+            finally { Marshal.FreeHGlobal(pointer); }
+        }
+
+        // Use per-pixel alpha so neither text nor controls inherit the background opacity.
+        internal static bool Present(IntPtr window, Bitmap frame)
+        {
+            var dc = CreateCompatibleDC(IntPtr.Zero);
+            if (dc == IntPtr.Zero) return false;
+            IntPtr bitmap = IntPtr.Zero, previous = IntPtr.Zero;
+            try
             {
+                bitmap = frame.GetHbitmap(Color.FromArgb(0));
+                previous = SelectObject(dc, bitmap);
+                var origin = Point.Empty;
+                var size = frame.Size;
+                var blend = new BlendFunction { SourceAlpha = 255, AlphaFormat = 1 };
+                return UpdateLayeredWindow(window, IntPtr.Zero, IntPtr.Zero, ref size, dc, ref origin, 0, ref blend, 2);
             }
             finally
             {
-                Marshal.FreeHGlobal(pointer);
-            }
-
-            try
-            {
-                const int systemBackdropType = 38;
-                var backdrop = enabled ? 3 : 1;
-                return DwmSetWindowAttribute(window, systemBackdropType, ref backdrop, sizeof(int)) == 0;
-            }
-            catch
-            {
-                return false;
+                if (previous != IntPtr.Zero) SelectObject(dc, previous);
+                if (bitmap != IntPtr.Zero) DeleteObject(bitmap);
+                DeleteDC(dc);
             }
         }
 
@@ -75,32 +117,10 @@ namespace CodexQuotaTray
             try
             {
                 const int windowCornerPreference = 33;
-                const int round = 2;
-                var preference = round;
+                var preference = 2;
                 return DwmSetWindowAttribute(window, windowCornerPreference, ref preference, sizeof(int)) == 0;
             }
-            catch
-            {
-                return false;
-            }
-        }
-
-        private static int GetEffectiveOpacity(int opacityPercent, Color tint)
-        {
-            return Math.Max(5, Math.Min(95, opacityPercent));
-        }
-
-        private static Color GetGlassTint(Color tint)
-        {
-            return tint.GetBrightness() >= 0.68f
-                ? Color.FromArgb(226, 235, 241)
-                : Color.FromArgb(7, 24, 35);
-        }
-
-        private static int ToAbgr(int opacityPercent, Color color)
-        {
-            var alpha = Math.Max(0, Math.Min(255, (int)Math.Round(opacityPercent * 255d / 100d)));
-            return (alpha << 24) | (color.B << 16) | (color.G << 8) | color.R;
+            catch { return false; }
         }
     }
 }

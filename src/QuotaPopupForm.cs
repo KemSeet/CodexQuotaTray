@@ -45,9 +45,6 @@ namespace CodexQuotaTray
         }
 
         [DllImport("user32.dll")]
-        private static extern bool GetWindowRect(IntPtr window, out NativeRect bounds);
-
-        [DllImport("user32.dll")]
         private static extern IntPtr MonitorFromPoint(NativePoint point, uint flags);
 
         [DllImport("user32.dll")]
@@ -66,10 +63,12 @@ namespace CodexQuotaTray
         private readonly Rectangle _appearanceSystemBounds = new Rectangle(222, 214, 56, 25);
         private readonly Rectangle _appearanceDarkBounds = new Rectangle(282, 214, 54, 25);
         private readonly Rectangle _appearanceLightBounds = new Rectangle(340, 214, 56, 25);
-        private readonly Rectangle _languageSystemBounds = new Rectangle(222, 418, 56, 34);
-        private readonly Rectangle _languageZhBounds = new Rectangle(282, 418, 54, 34);
-        private readonly Rectangle _languageEnBounds = new Rectangle(340, 418, 56, 34);
-        private readonly Rectangle _displaySettingsBounds = new Rectangle(16, 466, 388, 60);
+        private readonly Rectangle _languageSystemBounds = new Rectangle(222, 412, 56, 31);
+        private readonly Rectangle _languageZhBounds = new Rectangle(282, 412, 54, 31);
+        private readonly Rectangle _languageEnBounds = new Rectangle(340, 412, 56, 31);
+        private readonly Rectangle _defaultFontBounds = new Rectangle(222, 449, 84, 31);
+        private readonly Rectangle _genshinFontBounds = new Rectangle(312, 449, 84, 31);
+        private readonly Rectangle _displaySettingsBounds = new Rectangle(16, 488, 388, 46);
         private readonly Rectangle _resetBounds = new Rectangle(326, 18, 70, 38);
         private readonly Rectangle _homeBounds = new Rectangle(18, 536, 96, 54);
         private readonly Rectangle _returnSettingsBounds = new Rectangle(18, 536, 120, 54);
@@ -120,6 +119,8 @@ namespace CodexQuotaTray
         private const int HoverLanguageSystem = 30;
         private const int HoverLanguageZh = 31;
         private const int HoverLanguageEn = 32;
+        private const int HoverDefaultFont = 33;
+        private const int HoverGenshinFont = 34;
         private const int HoverDisplaySettings = 36;
         private const int HoverReset = 37;
         private const int HoverReturnSettings = 38;
@@ -161,11 +162,20 @@ namespace CodexQuotaTray
         private int _hoverIndex = -1;
         private int _hoverHint;
         private int _activeSlider = -1;
+        private int _dragOriginX;
+        private float _dragScale;
+        private int _dragInitialValue;
         private int _snapSliderIndex = -1;
         private double _snapPulse;
         private bool _quotaHistoryAvailable;
         private bool _nativeRoundedCorners;
         private bool _glassActive;
+        private bool _blurEnabled;
+        private LocalFont _localFont;
+        private bool _fontUnavailable;
+        private bool CustomFontActive { get { return _settings.UseGenshinFont && _localFont != null; } }
+        internal FontFamily LabelFamily { get { return CustomFontActive ? _localFont.DrawingFamily : null; } }
+
         private readonly List<DirectWriteTextRenderer.TextItem> _layeredTextItems = new List<DirectWriteTextRenderer.TextItem>();
         private string _updateStatusChinese;
         private string _updateStatusEnglish;
@@ -196,6 +206,16 @@ namespace CodexQuotaTray
         public event EventHandler SettingsChanged;
         public event EventHandler UpdateCheckRequested;
 
+        protected override CreateParams CreateParams
+        {
+            get
+            {
+                var parameters = base.CreateParams;
+                if (_glassActive) parameters.ExStyle |= 0x80000; // WS_EX_LAYERED
+                return parameters;
+            }
+        }
+
         protected override bool ShowWithoutActivation { get { return false; } }
 
         public void ApplyResult(QuotaReadResult result)
@@ -204,9 +224,17 @@ namespace CodexQuotaTray
             Invalidate();
         }
 
+        private bool LoadLocalFont()
+        {
+            if (_localFont == null) _localFont = LocalFont.TryLoad(LocalFont.FindPath());
+            _fontUnavailable = _localFont == null;
+            return !_fontUnavailable;
+        }
+
         public void ApplySettings(AppSettings settings)
         {
             _settings = settings ?? new AppSettings();
+            if (_settings.UseGenshinFont && !LoadLocalFont()) _settings.UseGenshinFont = false;
             _palette = ThemePalette.FromSettings(_settings);
             Text = _settings.IsEnglish ? "Codex Usage" : "Codex 用量";
             BackColor = _palette.Background;
@@ -258,9 +286,19 @@ namespace CodexQuotaTray
         {
             _lastAnchorBounds = anchorBounds;
             Show();
-            NativeRect popupBounds;
-            if (!GetWindowRect(Handle, out popupBounds)) { Activate(); return; }
+            PositionPopup(GetScaledSize());
+            Invalidate();
+            Activate();
+        }
 
+        private void PositionPopup(Size size)
+        {
+            if (_lastAnchorBounds.IsEmpty)
+            {
+                Size = size;
+                return;
+            }
+            var anchorBounds = _lastAnchorBounds;
             var anchorCenter = new NativePoint
             {
                 X = anchorBounds.Left + anchorBounds.Width / 2,
@@ -268,10 +306,10 @@ namespace CodexQuotaTray
             };
             var monitor = MonitorFromPoint(anchorCenter, 2);
             var monitorInfo = new MonitorInfo { Size = Marshal.SizeOf(typeof(MonitorInfo)) };
-            if (!GetMonitorInfo(monitor, ref monitorInfo)) { Activate(); return; }
+            if (!GetMonitorInfo(monitor, ref monitorInfo)) { Size = size; return; }
 
-            var popupWidth = popupBounds.Right - popupBounds.Left;
-            var popupHeight = popupBounds.Bottom - popupBounds.Top;
+            var popupWidth = size.Width;
+            var popupHeight = size.Height;
             var margin = (int)Math.Round(8 * _dpiScale);
             var x = anchorCenter.X - popupWidth / 2;
             var y = monitorInfo.Work.Bottom - popupHeight - margin;
@@ -290,9 +328,9 @@ namespace CodexQuotaTray
 
             x = Math.Max(monitorInfo.Work.Left + margin, Math.Min(x, monitorInfo.Work.Right - popupWidth - margin));
             y = Math.Max(monitorInfo.Work.Top + margin, Math.Min(y, monitorInfo.Work.Bottom - popupHeight - margin));
-            SetWindowPos(Handle, new IntPtr(-1), x, y, popupWidth, popupHeight, 0x0040);
-            Invalidate();
-            Activate();
+            const uint noActivate = 0x0010, noZOrder = 0x0004;
+            if (Bounds != new Rectangle(x, y, popupWidth, popupHeight))
+                SetWindowPos(Handle, IntPtr.Zero, x, y, popupWidth, popupHeight, noActivate | noZOrder);
         }
 
         protected override void OnHandleCreated(EventArgs e)
@@ -326,7 +364,7 @@ namespace CodexQuotaTray
                 SetWindowPos(Handle, IntPtr.Zero, suggested.Left, suggested.Top, size.Width, size.Height, 0x0010);
                 Invalidate();
                 if (Visible && !_lastAnchorBounds.IsEmpty)
-                    BeginInvoke(new Action(delegate { ShowCenteredAbove(_lastAnchorBounds); }));
+                    BeginInvoke(new Action(delegate { if (Visible) PositionPopup(GetScaledSize()); }));
                 return;
             }
             base.WndProc(ref message);
@@ -341,14 +379,14 @@ namespace CodexQuotaTray
         private void ApplyWindowMaterial()
         {
             _nativeRoundedCorners = AcrylicEffect.ConfigureRoundedCorners(Handle);
-            _glassActive = _settings.GlassEnabled && AcrylicEffect.Apply(Handle, true, _settings.GlassOpacityPercent, _palette.Background);
-            if (!_settings.GlassEnabled) AcrylicEffect.Apply(Handle, false, _settings.GlassOpacityPercent, _palette.Background);
+            _glassActive = AcrylicEffect.Apply(Handle, _settings.GlassEnabled, out _blurEnabled);
+            DoubleBuffered = !_glassActive;
             UpdateWindowRegion();
         }
 
         private void UpdateWindowRegion()
         {
-            if (_nativeRoundedCorners)
+            if (_nativeRoundedCorners || _glassActive)
             {
                 Region = null;
                 return;
@@ -368,8 +406,7 @@ namespace CodexQuotaTray
             var point = new Point((int)Math.Round(e.X / scale), (int)Math.Round(e.Y / scale));
             if (_activeSlider >= 0)
             {
-                UpdateActiveSlider(point.X, true);
-                _activeSlider = -1;
+                UpdateActiveSlider(DragX(e), true);
                 Capture = false;
                 return;
             }
@@ -402,8 +439,35 @@ namespace CodexQuotaTray
             var scale = GetDrawingScale();
             var point = new Point((int)Math.Round(e.X / scale), (int)Math.Round(e.Y / scale));
             if (!TryBeginSlider(point)) return;
+            // The popup moves as it scales. Keep the drag in the original screen coordinates.
+            _dragOriginX = PointToScreen(Point.Empty).X;
+            _dragScale = scale;
+            _dragInitialValue = _activeSlider == 0 ? _settings.PopupScalePercent :
+                _activeSlider == 1 ? _settings.FontScalePercent :
+                _activeSlider == 2 ? _settings.WidgetScalePercent : _settings.GlassOpacityPercent;
             Capture = true;
             UpdateActiveSlider(point.X, false);
+        }
+
+        private int DragX(MouseEventArgs e)
+        {
+            return (int)Math.Round((PointToScreen(e.Location).X - _dragOriginX) / _dragScale);
+        }
+
+        protected override void OnMouseCaptureChanged(EventArgs e)
+        {
+            base.OnMouseCaptureChanged(e);
+            if (!Capture) CancelSlider();
+        }
+
+        private void CancelSlider()
+        {
+            if (_activeSlider < 0 || IsDisposed || Disposing) return;
+            var initial = _dragInitialValue;
+            var slider = _activeSlider;
+            _activeSlider = -1;
+            SetSliderValue(slider, initial);
+            Invalidate();
         }
 
         protected override void OnMouseMove(MouseEventArgs e)
@@ -418,7 +482,7 @@ namespace CodexQuotaTray
                 SetHoverIndex(-1);
                 if (_activeSlider >= 0 && e.Button == MouseButtons.Left)
                 {
-                    UpdateActiveSlider(logicalPoint.X, false);
+                    UpdateActiveSlider(DragX(e), false);
                     return;
                 }
                 SetHoverHint(HitTestDisplaySettings(logicalPoint));
@@ -487,6 +551,8 @@ namespace CodexQuotaTray
             if (_languageZhBounds.Contains(point)) return HoverLanguageZh;
             if (_languageEnBounds.Contains(point)) return HoverLanguageEn;
             if (_quotaLayoutToggleBounds.Contains(point)) return HoverQuotaLayoutToggle;
+            if (_defaultFontBounds.Contains(point)) return HoverDefaultFont;
+            if (_genshinFontBounds.Contains(point)) return HoverGenshinFont;
             if (_displaySettingsBounds.Contains(point)) return HoverDisplaySettings;
             return 0;
         }
@@ -498,10 +564,10 @@ namespace CodexQuotaTray
             if (_exitBounds.Contains(point)) return HoverExit;
             if (_showStartup) return StartupTarget(point);
             if (_startupEntry.Contains(point)) return HoverStartupEntry;
-            if (_popupScaleSliderBounds.Contains(point)) return HoverPopupSlider;
-            if (_fontScaleSliderBounds.Contains(point)) return HoverFontSlider;
-            if (_widgetScaleSliderBounds.Contains(point)) return HoverWidgetSlider;
-            if (_settings.GlassEnabled && _glassOpacitySliderBounds.Contains(point)) return HoverGlassOpacitySlider;
+            if (SliderHit(_popupScaleSliderBounds, point)) return HoverPopupSlider;
+            if (SliderHit(_fontScaleSliderBounds, point)) return HoverFontSlider;
+            if (SliderHit(_widgetScaleSliderBounds, point)) return HoverWidgetSlider;
+            if (_settings.GlassEnabled && SliderHit(_glassOpacitySliderBounds, point)) return HoverGlassOpacitySlider;
             if (_glassToggleBounds.Contains(point)) return HoverGlassToggle;
             if (_completionReminderToggleBounds.Contains(point)) return HoverCompletionReminderToggle;
             if (_profileBounds.Contains(point)) return HoverProfile;
@@ -524,13 +590,14 @@ namespace CodexQuotaTray
             _showSettings = false;
             _showDisplaySettings = false;
             _showStartup = false;
-            _activeSlider = -1;
+            CancelSlider();
         }
 
         protected override void Dispose(bool disposing)
         {
             if (disposing)
             {
+                if (_localFont != null) { _localFont.Dispose(); _localFont = null; }
                 if (_hoverTimer != null) _hoverTimer.Dispose();
                 if (_sliderSnapTimer != null) _sliderSnapTimer.Dispose();
             }
@@ -545,24 +612,36 @@ namespace CodexQuotaTray
         protected override void OnPaint(PaintEventArgs e)
         {
             base.OnPaint(e);
-            var graphics = e.Graphics;
+            if (_glassActive && ClientSize.Width > 0 && ClientSize.Height > 0)
+            {
+                using (var frame = new Bitmap(ClientSize.Width, ClientSize.Height, System.Drawing.Imaging.PixelFormat.Format32bppPArgb))
+                {
+                    using (var surface = Graphics.FromImage(frame)) DrawContents(surface);
+                    if (AcrylicEffect.Present(Handle, frame)) return;
+                }
+                AcrylicEffect.Apply(Handle, false, out _blurEnabled);
+                _glassActive = false;
+                DoubleBuffered = true;
+                e.Graphics.Clear(BackColor);
+            }
+            DrawContents(e.Graphics);
+        }
+
+        private void DrawContents(Graphics graphics)
+        {
             graphics.SmoothingMode = SmoothingMode.AntiAlias;
             graphics.PixelOffsetMode = PixelOffsetMode.HighQuality;
             graphics.TextRenderingHint = System.Drawing.Text.TextRenderingHint.ClearTypeGridFit;
             _layeredTextItems.Clear();
+            graphics.ScaleTransform(GetDrawingScale(), GetDrawingScale());
+
             if (_glassActive)
             {
                 var opacity = Math.Max(5, Math.Min(95, _settings.GlassOpacityPercent));
-                var alpha = (int)Math.Round((opacity - 5) * 160d / 90d);
-                var shadeColor = _palette.IsLight ? Color.FromArgb(244, 249, 252) : Color.FromArgb(0, 12, 21);
-                if (alpha > 0)
-                    using (var shade = new SolidBrush(Color.FromArgb(alpha, shadeColor)))
-                        graphics.FillRectangle(shade, ClientRectangle);
-                using (var glow = new LinearGradientBrush(ClientRectangle,
-                    Color.FromArgb(10, _palette.Primary), Color.FromArgb(0, _palette.Primary), 35f))
-                    graphics.FillRectangle(glow, ClientRectangle);
+                var alpha = (int)Math.Round(opacity * 255d / 100d);
+                using (var shade = new SolidBrush(Color.FromArgb(alpha, _palette.Background)))
+                    graphics.FillRoundedRectangle(shade, new Rectangle(0, 0, BaseWidth, BaseHeight), 18);
             }
-            graphics.ScaleTransform(GetDrawingScale(), GetDrawingScale());
 
             using (var border = new Pen(Color.FromArgb(95, _palette.Divider)))
                 graphics.DrawRoundedRectangle(border, new Rectangle(0, 0, BaseWidth - 1, BaseHeight - 1), 18);
@@ -572,10 +651,12 @@ namespace CodexQuotaTray
             else if (_showSettings) DrawSettingsPage(graphics);
             else DrawMainPage(graphics);
 
-            if (_glassActive)
+            if (_layeredTextItems.Count > 0)
             {
                 graphics.ResetTransform();
-                using (var textBitmap = DirectWriteTextRenderer.Render(ClientSize.Width, ClientSize.Height, _layeredTextItems, GetDrawingScale()))
+                var contrast = _glassActive ? Math.Max(0, 60 - _settings.GlassOpacityPercent) : 0;
+                var outline = Color.FromArgb(contrast * 3, _palette.IsLight ? Color.White : Color.Black);
+                using (var textBitmap = DirectWriteTextRenderer.Render(ClientSize.Width, ClientSize.Height, _layeredTextItems, GetDrawingScale(), outline, CustomFontActive ? _localFont.TextFamily : null))
                     graphics.DrawImageUnscaled(textBitmap, 0, 0);
             }
         }
@@ -846,7 +927,7 @@ namespace CodexQuotaTray
             }
             DrawGearIcon(graphics, new Point(38, 498));
             DrawText(graphics, T("设置", "Settings"), 10.5f, new RectangleF(61, 477, 210, 28), _palette.Text, FontStyle.Regular);
-            DrawText(graphics, T("配色、语言、数字条与更多设置", "Color, language, meter and more"), 8.5f,
+            DrawText(graphics, T("配色、语言、字体与更多设置", "Color, language, fonts and more"), 8.5f,
                 new RectangleF(61, 501, 290, 22), _palette.Muted, FontStyle.Regular);
             DrawText(graphics, "›", 17, new RectangleF(374, 482, 20, 30), _palette.Muted, FontStyle.Regular, StringAlignment.Far);
             DrawDivider(graphics, 536);
@@ -904,20 +985,25 @@ namespace CodexQuotaTray
             for (var index = 0; index < presets.Count; index++) DrawThemeChoice(graphics, _themeBounds[index], presets[index], HoverThemeFirst + index);
             DrawCustomThemeChoice(graphics, _themeBounds[4]);
 
-            DrawText(graphics, T("语言", "Language"), 10, new RectangleF(24, 417, 150, 34), _palette.Text, FontStyle.Regular);
+            DrawText(graphics, T("语言", "Language"), 10, new RectangleF(24, 412, 150, 31), _palette.Text, FontStyle.Regular);
             DrawSegment(graphics, _languageSystemBounds, _settings.Language == "system", T("跟随", "Auto"), HoverLanguageSystem);
             DrawSegment(graphics, _languageZhBounds, _settings.Language == "zh", "中文", HoverLanguageZh);
             DrawSegment(graphics, _languageEnBounds, _settings.Language == "en", "English", HoverLanguageEn);
-            DrawDivider(graphics, 462);
+            DrawText(graphics, T("界面字体", "Typeface"), 10, new RectangleF(24, 449, 100, 31), _palette.Text, FontStyle.Regular);
+            if (_fontUnavailable)
+                DrawText(graphics, T("字体不可用", "Unavailable"), 8, new RectangleF(114, 449, 100, 31), _palette.Warning, FontStyle.Regular);
+            DrawSegment(graphics, _defaultFontBounds, !CustomFontActive, T("默认字体", "Default"), HoverDefaultFont);
+            DrawSegment(graphics, _genshinFontBounds, CustomFontActive, T("原神字体", "Genshin"), HoverGenshinFont);
+            DrawDivider(graphics, 486);
 
             if (_hoverHint == HoverDisplaySettings)
             {
                 using (var background = new SolidBrush(Color.FromArgb(_palette.IsLight ? 18 : 28, _palette.Primary)))
                     graphics.FillRoundedRectangle(background, _displaySettingsBounds, 6);
             }
-            DrawText(graphics, T("更多设置", "More settings"), 10.5f, new RectangleF(24, 467, 180, 29), _palette.Text, FontStyle.Regular);
-            DrawText(graphics, T("启动与联动、尺寸、玻璃、提醒与版本", "Startup, size, glass, alerts and version"), 7.6f, new RectangleF(24, 496, 300, 20), _palette.Muted, FontStyle.Regular);
-            DrawText(graphics, "›", 15, new RectangleF(372, 480, 20, 28), _palette.Muted, FontStyle.Regular, StringAlignment.Far);
+            DrawText(graphics, T("更多设置", "More settings"), 10.5f, new RectangleF(24, 488, 180, 24), _palette.Text, FontStyle.Regular);
+            DrawText(graphics, T("启动与联动、尺寸、玻璃、提醒与版本", "Startup, size, glass, alerts and version"), 7.6f, new RectangleF(24, 511, 340, 21), _palette.Muted, FontStyle.Regular);
+            DrawText(graphics, "›", 15, new RectangleF(372, 497, 20, 28), _palette.Muted, FontStyle.Regular, StringAlignment.Far);
             DrawDivider(graphics, 536);
             DrawText(graphics, T("返回首页", "Back to home"), 8.8f, _homeBounds,
                 InteractiveTextColor(HoverHome, _palette.Muted), FontStyle.Regular);
@@ -994,7 +1080,11 @@ namespace CodexQuotaTray
 
             DrawText(graphics, T("柔光玻璃", "Soft glass"), 9.4f,
                 new RectangleF(24, 266, 260, 24), _palette.Text, FontStyle.Regular);
-            DrawText(graphics, T("动态桌面背景效果", "Dynamic desktop backdrop"), 7.8f,
+            var glassHint = !_settings.GlassEnabled || _blurEnabled
+                ? T("动态桌面背景效果", "Dynamic desktop backdrop")
+                : (_glassActive ? T("系统模糊不可用，仍可调节背景透明度", "Transparency only. System blur unavailable.")
+                    : T("当前环境不支持透明背景", "Transparency unavailable"));
+            DrawText(graphics, glassHint, 7.8f,
                 new RectangleF(24, 285, 300, 18), _palette.Muted, FontStyle.Regular);
             DrawToggle(graphics, _glassToggleBounds, _settings.GlassEnabled, HoverGlassToggle);
             DrawDivider(graphics, 306);
@@ -1212,8 +1302,17 @@ namespace CodexQuotaTray
             if (_languageSystemBounds.Contains(point)) { _settings.Language = "system"; CommitSettings(); return; }
             if (_languageZhBounds.Contains(point)) { _settings.Language = "zh"; CommitSettings(); return; }
             if (_languageEnBounds.Contains(point)) { _settings.Language = "en"; CommitSettings(); return; }
+            if (_defaultFontBounds.Contains(point) || _genshinFontBounds.Contains(point))
+            {
+                var custom = _genshinFontBounds.Contains(point);
+                if (custom && !LoadLocalFont()) { Invalidate(); return; }
+                _fontUnavailable = false;
+                _settings.UseGenshinFont = custom;
+                CommitSettings();
+                return;
+            }
             if (_displaySettingsBounds.Contains(point)) { _showDisplaySettings = true; Invalidate(); return; }
-            if (_resetBounds.Contains(point)) { _settings.Reset(); CommitSettings(); return; }
+            if (_resetBounds.Contains(point)) { _fontUnavailable = false; _settings.Reset(); CommitSettings(); return; }
         }
 
         private void HandleDisplaySettingsClick(Point point)
@@ -1257,12 +1356,19 @@ namespace CodexQuotaTray
             }
         }
 
+        private static bool SliderHit(Rectangle bounds, Point point)
+        {
+            // Include the full knob at both ends of the track.
+            bounds.Inflate(6, 0);
+            return bounds.Contains(point);
+        }
+
         private bool TryBeginSlider(Point point)
         {
-            if (_popupScaleSliderBounds.Contains(point)) _activeSlider = 0;
-            else if (_fontScaleSliderBounds.Contains(point)) _activeSlider = 1;
-            else if (_widgetScaleSliderBounds.Contains(point)) _activeSlider = 2;
-            else if (_settings.GlassEnabled && _glassOpacitySliderBounds.Contains(point)) _activeSlider = 3;
+            if (SliderHit(_popupScaleSliderBounds, point)) _activeSlider = 0;
+            else if (SliderHit(_fontScaleSliderBounds, point)) _activeSlider = 1;
+            else if (SliderHit(_widgetScaleSliderBounds, point)) _activeSlider = 2;
+            else if (_settings.GlassEnabled && SliderHit(_glassOpacitySliderBounds, point)) _activeSlider = 3;
             else return false;
             return true;
         }
@@ -1303,6 +1409,13 @@ namespace CodexQuotaTray
             }
 
             var value = SliderXToValue(bounds, x, minimum, maximum);
+            if (!commit)
+            {
+                SetSliderValue(_activeSlider, value);
+                Invalidate();
+                return;
+            }
+
             var snapped = false;
             foreach (var snap in recommended)
             {
@@ -1312,26 +1425,28 @@ namespace CodexQuotaTray
                 break;
             }
 
-            if (_activeSlider == 0) _settings.PopupScalePercent = value;
-            else if (_activeSlider == 1) _settings.FontScalePercent = value;
-            else if (_activeSlider == 2) _settings.WidgetScalePercent = value;
-            else
+            var slider = _activeSlider;
+            _activeSlider = -1;
+            SetSliderValue(slider, value);
+            if (snapped)
             {
-                _settings.GlassOpacityPercent = value;
-                if (IsHandleCreated) ApplyWindowMaterial();
+                _snapSliderIndex = slider;
+                _snapPulse = 1d;
+                _sliderSnapTimer.Start();
             }
+            CommitSettings();
+        }
 
-            if (commit)
+        private void SetSliderValue(int slider, int value)
+        {
+            if (slider == 0)
             {
-                if (snapped)
-                {
-                    _snapSliderIndex = _activeSlider;
-                    _snapPulse = 1d;
-                    _sliderSnapTimer.Start();
-                }
-                CommitSettings();
+                _settings.PopupScalePercent = value;
+                ApplyScaledSize();
             }
-            else Invalidate();
+            else if (slider == 1) _settings.FontScalePercent = value;
+            else if (slider == 2) _settings.WidgetScalePercent = value;
+            else _settings.GlassOpacityPercent = value;
         }
 
         private static int SliderXToValue(Rectangle bounds, int x, int minimum, int maximum)
@@ -1378,8 +1493,6 @@ namespace CodexQuotaTray
             ApplyScaledSize();
             Invalidate();
             Raise(SettingsChanged);
-            if (Visible && !_lastAnchorBounds.IsEmpty)
-                BeginInvoke(new Action(delegate { ShowCenteredAbove(_lastAnchorBounds); }));
         }
 
         private List<ActivityBucket> BuildActivityBuckets()
@@ -1706,7 +1819,7 @@ namespace CodexQuotaTray
         private void DrawText(Graphics graphics, string text, float size, RectangleF bounds, Color color, FontStyle style, StringAlignment alignment)
         {
             var fontScale = _settings.FontScalePercent / 100f;
-            if (_glassActive)
+            if (_glassActive || CustomFontActive)
             {
                 _layeredTextItems.Add(new DirectWriteTextRenderer.TextItem
                 {
@@ -1747,7 +1860,10 @@ namespace CodexQuotaTray
         private void ApplyScaledSize()
         {
             if (!IsHandleCreated) return;
-            Size = GetScaledSize();
+            var size = GetScaledSize();
+            if (Size == size) return;
+            if (Visible) PositionPopup(size);
+            else Size = size;
         }
 
     }

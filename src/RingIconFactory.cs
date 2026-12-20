@@ -21,7 +21,7 @@ namespace CodexQuotaTray
             return Create(remainingPercent, active, palette, false);
         }
 
-        public static Icon Create(int remainingPercent, bool active, ThemePalette palette, bool completionAlert)
+        public static Icon Create(int remainingPercent, bool active, ThemePalette palette, bool completionAlert, FontFamily labelFamily = null)
         {
             remainingPercent = Math.Max(0, Math.Min(100, remainingPercent));
             using (var bitmap = new Bitmap(32, 32))
@@ -56,7 +56,9 @@ namespace CodexQuotaTray
 
                 var text = active ? remainingPercent.ToString() : "–";
                 var fontSize = remainingPercent == 100 ? 9.2f : (remainingPercent >= 10 ? 12f : 14f);
-                using (var font = new Font("Segoe UI", fontSize, FontStyle.Bold, GraphicsUnit.Pixel))
+                using (var font = labelFamily == null
+                    ? new Font("Segoe UI", fontSize, FontStyle.Bold, GraphicsUnit.Pixel)
+                    : new Font(labelFamily, fontSize, FontStyle.Regular, GraphicsUnit.Pixel))
                 using (var brush = new SolidBrush(active
                     ? (taskbarLight ? Color.FromArgb(25, 34, 43) : Color.White)
                     : Color.FromArgb(210, 214, 218)))

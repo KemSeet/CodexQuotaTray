@@ -26,6 +26,7 @@ namespace CodexQuotaTray
         public bool FollowDesktop { get; set; }
         public bool HideWidgetOnClose { get; set; }
         public bool HideTrayOnClose { get; set; }
+        public bool UseGenshinFont { get; set; }
         public bool WidgetVisible { get; set; }
         public bool WidgetOnRight { get; set; }
         public bool QuotaPrimaryEmphasis { get; set; }
@@ -58,6 +59,7 @@ namespace CodexQuotaTray
             FollowDesktop = true;
             HideWidgetOnClose = true;
             HideTrayOnClose = true;
+            UseGenshinFont = false;
             WidgetVisible = true;
             WidgetOnRight = true;
             QuotaPrimaryEmphasis = true;
@@ -95,6 +97,7 @@ namespace CodexQuotaTray
                 }
 
                 bool widgetVisible;
+                if (TryGet(values, "UseGenshinFont", out widgetVisible)) settings.UseGenshinFont = widgetVisible;
                 if (TryGet(values, "StartAtLogin", out widgetVisible)) settings.StartAtLogin = widgetVisible;
                 if (TryGet(values, "FollowDesktop", out widgetVisible)) settings.FollowDesktop = widgetVisible;
                 if (TryGet(values, "HideWidgetOnClose", out widgetVisible)) settings.HideWidgetOnClose = widgetVisible;
@@ -144,6 +147,7 @@ namespace CodexQuotaTray
                 "FollowDesktop=" + FollowDesktop,
                 "HideWidgetOnClose=" + HideWidgetOnClose,
                 "HideTrayOnClose=" + HideTrayOnClose,
+                "UseGenshinFont=" + UseGenshinFont,
                 "WidgetVisible=" + WidgetVisible,
                 "WidgetOnRight=" + WidgetOnRight,
                 "QuotaPrimaryEmphasis=" + QuotaPrimaryEmphasis,

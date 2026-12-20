@@ -4,3 +4,4 @@ dist/
 *.pdb
 *.user
 *.suo
+/fonts/*.ttf

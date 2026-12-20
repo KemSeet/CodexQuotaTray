@@ -24,6 +24,99 @@ internal static class DesktopTests
             .Invoke(popup, new object[] { new MouseEventArgs(MouseButtons.Left, 1, x, y, 0) });
     }
 
+    private static void Drag(QuotaPopupForm popup, string action, Point screen)
+    {
+        var point = popup.PointToClient(screen);
+        typeof(QuotaPopupForm).GetMethod("OnMouse" + action, BindingFlags.Instance | BindingFlags.NonPublic)
+            .Invoke(popup, new object[] { new MouseEventArgs(MouseButtons.Left, 1, point.X, point.Y, 0) });
+        Application.DoEvents();
+    }
+
+    private static int BackgroundAlpha(QuotaPopupForm popup)
+    {
+        using (var bitmap = new Bitmap(popup.Width, popup.Height, System.Drawing.Imaging.PixelFormat.Format32bppPArgb))
+        using (var graphics = Graphics.FromImage(bitmap))
+        {
+            typeof(QuotaPopupForm).GetMethod("DrawContents", BindingFlags.Instance | BindingFlags.NonPublic)
+                .Invoke(popup, new object[] { graphics });
+            return bitmap.GetPixel(popup.Width / 2, popup.Height / 9).A;
+        }
+    }
+
+    private static void TestFontSelection()
+    {
+        var settings = new AppSettings { Language = "zh", GlassEnabled = false };
+        Check(!settings.UseGenshinFont && LocalFont.TryLoad(null) == null, "Default typeface");
+        using (var popup = new QuotaPopupForm())
+        {
+            int saves = 0;
+            popup.SettingsChanged += delegate { saves++; };
+            popup.ApplySettings(settings);
+            popup.ShowPreviewPage(1);
+            Click(popup, 350, 464);
+            if (LocalFont.FindPath() == null)
+            {
+                Check(!settings.UseGenshinFont && popup.LabelFamily == null && saves == 0 &&
+                    Field<bool>(popup, "_fontUnavailable"), "Missing font fallback");
+                settings.UseGenshinFont = true;
+                popup.ApplySettings(settings);
+                Check(!settings.UseGenshinFont && popup.LabelFamily == null, "Persisted font missing");
+                Console.WriteLine("Missing font fallback passed.");
+                return;
+            }
+            Check(settings.UseGenshinFont && popup.LabelFamily != null && saves == 1, "Select local font");
+            BackgroundAlpha(popup);
+            using (var icon = RingIconFactory.Create(77, true, ThemePalette.FromSettings(settings), false, popup.LabelFamily))
+                Check(icon.Width > 0, "Custom tray label");
+            Click(popup, 260, 464);
+            Check(!settings.UseGenshinFont && popup.LabelFamily == null && saves == 2, "Restore system font");
+            Click(popup, 350, 464);
+            Click(popup, 350, 36);
+            Check(!settings.UseGenshinFont && popup.LabelFamily == null && saves == 4, "Reset typeface");
+            Console.WriteLine("Local font selection, rendering and reset passed.");
+        }
+    }
+
+    private static void TestPopupSliders(bool glass)
+    {
+        var settings = new AppSettings { Language = "zh", GlassEnabled = glass, UseGenshinFont = glass && LocalFont.FindPath() != null };
+        var saves = 0;
+        using (var popup = new QuotaPopupForm())
+        {
+            popup.SettingsChanged += delegate { saves++; };
+            popup.ApplySettings(settings);
+            popup.ShowPreviewPage(2);
+            var work = Screen.PrimaryScreen.WorkingArea;
+            var anchor = new Rectangle(work.Left + work.Width / 2 - 2, work.Bottom, 4, 4);
+            popup.ShowCenteredAbove(anchor);
+            Application.DoEvents();
+            var initial = popup.Bounds;
+            var scale = Field<float>(popup, "_dpiScale");
+            Func<int, int, Point> at = (x, y) => new Point(initial.X + (int)Math.Round(x * scale),
+                initial.Y + (int)Math.Round(y * scale));
+            Drag(popup, "Down", at(281, 120));
+            foreach (int x in new[] { 386, 386, 176, 281 })
+            {
+                Drag(popup, "Move", at(x, 120));
+                int percent = x == 386 ? 120 : x == 176 ? 80 : 100;
+                var expected = GraphicsExtensions.ScaleSize(new Size(420, 590), scale * percent / 100f);
+                Check(settings.PopupScalePercent == percent && popup.ClientSize == expected, "Live size mismatch");
+                Check(saves == 0, "Drag must not persist intermediate values");
+            }
+            Drag(popup, "Up", at(281, 120));
+            Check(saves == 1 && popup.Bounds == initial, "Scale commit or positioning failed");
+            if (!glass) return;
+            Drag(popup, "Down", at(177, 347));
+            Check(BackgroundAlpha(popup) == 13, "5% background");
+            Drag(popup, "Move", at(386, 347));
+            Check(BackgroundAlpha(popup) == 242, "95% background");
+            Drag(popup, "Move", at(176, 347));
+            Check(BackgroundAlpha(popup) == 13 && saves == 1, "Repeated opacity drag");
+            Drag(popup, "Up", at(176, 347));
+            Check(saves == 2 && settings.GlassOpacityPercent == 5, "Opacity commit");
+        }
+    }
+
     [STAThread]
     private static int Main(string[] args)
     {
@@ -106,7 +199,10 @@ internal static class DesktopTests
                 Click(popup, 370, 360);
                 Check(settings.FollowDesktop && !settings.HideWidgetOnClose && !settings.HideTrayOnClose, "Idle controls");
             }
-            Console.WriteLine("Wake, standby, manual reopen, tray-only mode and settings passed.");
+            TestFontSelection();
+            TestPopupSliders(false);
+            TestPopupSliders(true);
+            Console.WriteLine("Desktop lifecycle, settings, live scaling and glass opacity passed.");
             return 0;
         }
         catch (Exception ex)
