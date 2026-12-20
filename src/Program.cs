@@ -12,17 +12,18 @@ namespace CodexQuotaTray
         {
             WaitForPreviousVersion(args);
             bool createdNew;
+            using (var request = new EventWaitHandle(false, EventResetMode.AutoReset, "CodexQuotaTray.ShowSettings"))
             using (var mutex = new Mutex(true, "CodexQuotaTray.SingleInstance", out createdNew))
             {
                 if (!createdNew)
                 {
-                    MessageBox.Show("Codex 余额已经在运行。", "Codex 余额", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                    if (args.Length == 0) request.Set();
                     return;
                 }
 
                 Application.EnableVisualStyles();
                 Application.SetCompatibleTextRenderingDefault(false);
-                Application.Run(new TrayApplicationContext());
+                Application.Run(new TrayApplicationContext(request));
                 GC.KeepAlive(mutex);
             }
         }

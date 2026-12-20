@@ -4,11 +4,16 @@
 
 ## 使用方法
 
-1. 先启动 Codex 桌面应用。
-2. 双击最新的版本化 EXE，例如 `CodexQuotaTray-v2.6.2.exe`。
-3. 点击任务栏数字条或右下角托盘图标查看详情；右键可以刷新或退出。
+1. 把 EXE 放在固定位置，首次双击运行一次，例如 `CodexQuotaTray-v2.7.0.exe`。默认会为当前 Windows 用户注册登录自启，只启动额度工具。
+2. 打开 Codex 桌面端后，数字条和托盘图标会自动显示。单击查看详情，右键刷新或退出。
+3. 需要更改设置时，打开“设置 → 更多设置 → 启动与联动”。工具在后台运行时，再次双击 EXE 也能打开这个页面。
 
-本工具不会替你启动、登录或控制 Codex。Codex 运行时，程序通过已安装的 Codex 只读接口获取当前额度；Codex 没有运行时，数字条显示离线。
+## 启动与联动
+
+- 默认每 2 秒检查窗口类型和所属程序路径，仅识别 Windows 的 OpenAI.Codex 安装包中的桌面窗口。最小化仍算运行。单独运行 Codex CLI 或 app-server 不会唤醒工具。
+- 关闭最后一个桌面窗口后，默认隐藏数字条和托盘图标，释放界面资源，停止额度刷新、会话扫描、任务提醒和任务栏定位。下次打开桌面窗口会自动恢复。正在进行的手动更新会先处理完。
+- 可以分别关闭登录启动和桌面联动，也可以在桌面端关闭后保留离线数字条或托盘图标。保留数字条时会继续检查任务栏位置。
+- 选择“退出”会结束后台进程。再次双击 EXE 或下次登录 Windows（若已开启自启）后才会恢复。移动文件或换用新版后请运行新位置的 EXE 一次，以更新启动路径。
 
 ## 新版界面
 
@@ -71,7 +76,7 @@ Windows 没有向普通应用开放常驻任务栏文字槽，因此数字条仍
 powershell -NoProfile -ExecutionPolicy Bypass -File .\build.ps1
 ```
 
-生成文件使用版本化名称，例如 `dist\CodexQuotaTray-v2.6.2.exe`，并同时生成配套的完整 TXT 使用说明；构建成功后会清理 `dist` 中紧邻当前版本的上一版 EXE 和配套 TXT，GitHub 发布记录不受影响。项目使用 Windows 自带的 .NET Framework 4.8 编译器，不需要安装 Visual Studio 或 .NET SDK。
+生成文件使用版本化名称，例如 `dist\CodexQuotaTray-v2.7.0.exe`，并同时生成配套的完整 TXT 使用说明；构建成功后会清理 `dist` 中紧邻当前版本的上一版 EXE 和配套 TXT，GitHub 发布记录不受影响。项目使用 Windows 自带的 .NET Framework 4.8 编译器，不需要安装 Visual Studio 或 .NET SDK。
 
 维护者：[KemSeet](https://github.com/KemSeet)
 

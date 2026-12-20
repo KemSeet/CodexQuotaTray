@@ -22,6 +22,10 @@ namespace CodexQuotaTray
             Reset();
         }
 
+        public bool StartAtLogin { get; set; }
+        public bool FollowDesktop { get; set; }
+        public bool HideWidgetOnClose { get; set; }
+        public bool HideTrayOnClose { get; set; }
         public bool WidgetVisible { get; set; }
         public bool WidgetOnRight { get; set; }
         public bool QuotaPrimaryEmphasis { get; set; }
@@ -50,6 +54,10 @@ namespace CodexQuotaTray
 
         public void Reset()
         {
+            StartAtLogin = true;
+            FollowDesktop = true;
+            HideWidgetOnClose = true;
+            HideTrayOnClose = true;
             WidgetVisible = true;
             WidgetOnRight = true;
             QuotaPrimaryEmphasis = true;
@@ -87,6 +95,10 @@ namespace CodexQuotaTray
                 }
 
                 bool widgetVisible;
+                if (TryGet(values, "StartAtLogin", out widgetVisible)) settings.StartAtLogin = widgetVisible;
+                if (TryGet(values, "FollowDesktop", out widgetVisible)) settings.FollowDesktop = widgetVisible;
+                if (TryGet(values, "HideWidgetOnClose", out widgetVisible)) settings.HideWidgetOnClose = widgetVisible;
+                if (TryGet(values, "HideTrayOnClose", out widgetVisible)) settings.HideTrayOnClose = widgetVisible;
                 if (TryGet(values, "WidgetVisible", out widgetVisible)) settings.WidgetVisible = widgetVisible;
                 if (TryGet(values, "WidgetOnRight", out widgetVisible)) settings.WidgetOnRight = widgetVisible;
                 if (TryGet(values, "QuotaPrimaryEmphasis", out widgetVisible)) settings.QuotaPrimaryEmphasis = widgetVisible;
@@ -128,6 +140,10 @@ namespace CodexQuotaTray
             Directory.CreateDirectory(Path.GetDirectoryName(path));
             File.WriteAllLines(path, new[]
             {
+                "StartAtLogin=" + StartAtLogin,
+                "FollowDesktop=" + FollowDesktop,
+                "HideWidgetOnClose=" + HideWidgetOnClose,
+                "HideTrayOnClose=" + HideTrayOnClose,
                 "WidgetVisible=" + WidgetVisible,
                 "WidgetOnRight=" + WidgetOnRight,
                 "QuotaPrimaryEmphasis=" + QuotaPrimaryEmphasis,

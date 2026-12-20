@@ -24,7 +24,7 @@ namespace CodexQuotaTray
         private DateTimeOffset _activityCacheExpiresAt;
 
         public SessionQuotaReader()
-            : this(ResolveCodexHome(), IsCodexProcessRunning)
+            : this(ResolveCodexHome(), CodexDesktop.IsRunning)
         {
         }
 
@@ -37,7 +37,7 @@ namespace CodexQuotaTray
                 "CodexMeter", "quota-history-v1.tsv");
         }
 
-        public QuotaReadResult ReadLatest()
+        public QuotaReadResult ReadLatest(System.Threading.CancellationToken cancellation = default(System.Threading.CancellationToken))
         {
             var result = new QuotaReadResult
             {
@@ -46,6 +46,7 @@ namespace CodexQuotaTray
 
             try
             {
+                if (cancellation.IsCancellationRequested) return result;
                 var sessionsPath = Path.Combine(_codexHome, "sessions");
                 if (!Directory.Exists(sessionsPath))
                 {
@@ -55,15 +56,18 @@ namespace CodexQuotaTray
 
                 var files = new DirectoryInfo(sessionsPath)
                     .EnumerateFiles("*.jsonl", SearchOption.AllDirectories)
+                    .TakeWhile(file => !cancellation.IsCancellationRequested)
                     .OrderByDescending(file => file.LastWriteTimeUtc)
                     .Take(MaximumFilesToInspect);
 
-                var liveSnapshot = result.IsCodexRunning ? ReadLatestFromAppServer() : null;
+                var liveSnapshot = result.IsCodexRunning ? ReadLatestFromAppServer(cancellation) : null;
+                if (cancellation.IsCancellationRequested) return result;
                 QuotaSnapshot latest = liveSnapshot;
                 if (latest == null)
                 {
                     foreach (var file in files)
                     {
+                        if (cancellation.IsCancellationRequested) return result;
                         var candidate = ReadLatestFromFile(file.FullName);
                         if (candidate != null && (latest == null || candidate.CapturedAt > latest.CapturedAt))
                         {
@@ -78,7 +82,8 @@ namespace CodexQuotaTray
                 }
 
                 result.Snapshot = latest;
-                result.Activity = ReadActivity(sessionsPath);
+                result.Activity = ReadActivity(sessionsPath, cancellation);
+                if (cancellation.IsCancellationRequested) return result;
                 result.ActivityTimeline = _activityTimelineCache == null
                     ? new List<TokenActivitySample>()
                     : new List<TokenActivitySample>(_activityTimelineCache);
@@ -226,7 +231,7 @@ namespace CodexQuotaTray
             return true;
         }
 
-        private List<TokenActivitySample> ReadActivity(string sessionsPath)
+        private List<TokenActivitySample> ReadActivity(string sessionsPath, System.Threading.CancellationToken cancellation)
         {
             var now = DateTimeOffset.Now;
             if (_activityCache != null && now < _activityCacheExpiresAt)
@@ -240,6 +245,7 @@ namespace CodexQuotaTray
             var quotaHistory = new List<QuotaUsageSample>();
             var files = new DirectoryInfo(sessionsPath)
                 .EnumerateFiles("*.jsonl", SearchOption.AllDirectories)
+                .TakeWhile(file => !cancellation.IsCancellationRequested)
                 .Where(file => file.LastWriteTimeUtc >= cutoffUtc)
                 .OrderByDescending(file => file.LastWriteTimeUtc)
                 .Take(MaximumActivityFiles);
@@ -248,6 +254,7 @@ namespace CodexQuotaTray
             {
                 try
                 {
+                    if (cancellation.IsCancellationRequested) return activity;
                     TokenActivitySample latest = null;
                     foreach (var line in ReadTailLines(file.FullName))
                     {
@@ -318,36 +325,7 @@ namespace CodexQuotaTray
             return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".codex");
         }
 
-        private static bool IsCodexProcessRunning()
-        {
-            return HasProcess("ChatGPT") || HasProcess("codex");
-        }
-
-        private static bool HasProcess(string name)
-        {
-            Process[] processes = null;
-            try
-            {
-                processes = Process.GetProcessesByName(name);
-                return processes.Length > 0;
-            }
-            catch
-            {
-                return false;
-            }
-            finally
-            {
-                if (processes != null)
-                {
-                    foreach (var process in processes)
-                    {
-                        process.Dispose();
-                    }
-                }
-            }
-        }
-
-        private QuotaSnapshot ReadLatestFromAppServer()
+        private QuotaSnapshot ReadLatestFromAppServer(System.Threading.CancellationToken cancellation)
         {
             try
             {
@@ -366,16 +344,16 @@ namespace CodexQuotaTray
                         RedirectStandardOutput = true,
                         RedirectStandardError = true
                     };
-                    if (!process.Start()) return null;
+                    if (cancellation.IsCancellationRequested || !process.Start()) return null;
                     try
                     {
                         process.StandardError.ReadToEndAsync();
                         process.StandardInput.AutoFlush = true;
-                        process.StandardInput.WriteLine("{\"id\":1,\"method\":\"initialize\",\"params\":{\"clientInfo\":{\"name\":\"codex-quota-tray\",\"version\":\"2.6.2\"},\"capabilities\":{}}}");
-                        if (ReadAppServerResponse(process, 1, 2500) == null) return null;
+                        process.StandardInput.WriteLine("{\"id\":1,\"method\":\"initialize\",\"params\":{\"clientInfo\":{\"name\":\"codex-quota-tray\",\"version\":\"2.7.0\"},\"capabilities\":{}}}");
+                        if (ReadAppServerResponse(process, 1, 2500, cancellation) == null) return null;
 
                         process.StandardInput.WriteLine("{\"id\":2,\"method\":\"account/rateLimits/read\",\"params\":{\"excludeResetCreditDetails\":true,\"supportsLunaReserve\":true}}");
-                        var response = ReadAppServerResponse(process, 2, 4000);
+                        var response = ReadAppServerResponse(process, 2, 4000, cancellation);
                         QuotaSnapshot snapshot;
                         return TryParseAppServerRateLimitsResponse(response, out snapshot) ? snapshot : null;
                     }
@@ -397,7 +375,7 @@ namespace CodexQuotaTray
             }
         }
 
-        private static string ReadAppServerResponse(Process process, long expectedId, int timeoutMilliseconds)
+        private static string ReadAppServerResponse(Process process, long expectedId, int timeoutMilliseconds, System.Threading.CancellationToken cancellation)
         {
             var deadline = DateTime.UtcNow.AddMilliseconds(timeoutMilliseconds);
             while (!process.HasExited)
@@ -406,7 +384,7 @@ namespace CodexQuotaTray
                 if (remaining <= 1) return null;
 
                 var read = process.StandardOutput.ReadLineAsync();
-                if (!read.Wait(remaining)) return null;
+                if (!read.Wait(remaining, cancellation)) return null;
                 var line = read.Result;
                 if (line == null) return null;
 
@@ -427,32 +405,10 @@ namespace CodexQuotaTray
 
         private static string ResolveCodexExecutable()
         {
-            Process[] processes = null;
-            try
-            {
-                processes = Process.GetProcessesByName("codex");
-                foreach (var process in processes)
-                {
-                    try
-                    {
-                        var path = process.MainModule == null ? null : process.MainModule.FileName;
-                        if (!string.IsNullOrWhiteSpace(path) && File.Exists(path)) return path;
-                    }
-                    catch
-                    {
-                    }
-                }
-            }
-            catch
-            {
-            }
-            finally
-            {
-                if (processes != null)
-                {
-                    foreach (var process in processes) process.Dispose();
-                }
-            }
+            var desktop = CodexDesktop.FindImage();
+            if (desktop == null) return null;
+            var bundled = Path.Combine(Path.GetDirectoryName(desktop), "resources", "codex.exe");
+            if (File.Exists(bundled)) return bundled;
 
             try
             {

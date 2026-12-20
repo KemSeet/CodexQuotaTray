@@ -66,6 +66,7 @@ namespace CodexQuotaTray
         private ThemePalette _palette;
         private IntPtr _taskbarHandle;
         private bool _hovered;
+        private bool _displayEnabled = true;
         private NativeRect _refreshedTaskButtonBounds;
         private NativeRect _refreshedNotificationBounds;
         private IntPtr _refreshedTaskbarHandle;
@@ -134,6 +135,7 @@ namespace CodexQuotaTray
 
         public void SetVisible(bool visible)
         {
+            _displayEnabled = visible;
             if (visible) EnsureOnTop();
             else Hide();
         }
@@ -145,7 +147,7 @@ namespace CodexQuotaTray
 
         public void RefreshDynamicAnchor()
         {
-            if (!_settings.WidgetVisible) return;
+            if (!_displayEnabled || !_settings.WidgetVisible || IsDisposed) return;
             var readTaskButtons = !_settings.WidgetOnRight;
             if (Interlocked.Exchange(ref _dynamicAnchorRefreshRunning, 1) != 0) return;
             var thread = new Thread(new ThreadStart(delegate
@@ -193,7 +195,7 @@ namespace CodexQuotaTray
 
         private void Reposition(bool forceZOrder = false)
         {
-            if (!_settings.WidgetVisible) return;
+            if (!_displayEnabled || !_settings.WidgetVisible || IsDisposed) return;
             var taskbar = FindWindow("Shell_TrayWnd", null);
             NativeRect taskbarBounds;
             if (taskbar == IntPtr.Zero || !GetWindowRect(taskbar, out taskbarBounds))

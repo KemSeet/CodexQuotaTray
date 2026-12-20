@@ -7,7 +7,7 @@ using System.Windows.Forms;
 
 namespace CodexQuotaTray
 {
-    internal sealed class TrayApplicationContext : ApplicationContext
+    internal sealed class TraySession : IDisposable
     {
         private const int RefreshIntervalMilliseconds = 20000;
         private const int CompletionFlashIntervalMilliseconds = 600;
@@ -36,22 +36,37 @@ namespace CodexQuotaTray
         private int _completionUnreadCount;
         private int _refreshBusy;
 
-        public TrayApplicationContext()
+        private readonly System.Threading.CancellationTokenSource _stop = new System.Threading.CancellationTokenSource();
+        private readonly Action _saveSettings;
+        private readonly Action _exit;
+        private bool _disposed;
+
+        internal bool Active { get; private set; }
+        internal bool UpdateBusy { get { return _updateBusy; } }
+        internal bool PopupVisible { get { return _popup.Visible; } }
+        private bool ShowWidget { get { return _settings.WidgetVisible && (Active || !_settings.HideWidgetOnClose); } }
+        private bool ShowTray { get { return Active || !_settings.HideTrayOnClose; } }
+
+        internal TraySession(AppSettings settings, bool active, Action saveSettings, Action exit)
         {
-            _settings = AppSettings.Load();
+            _settings = settings;
+            _saveSettings = saveSettings;
+            _exit = exit;
+            Active = active;
             _lastSystemLightAppearance = ThemePalette.SystemUsesLightAppearance();
             _lastSystemLanguage = AppSettings.SystemLanguageName();
-            _reader = new SessionQuotaReader();
+            if (Active) _reader = new SessionQuotaReader();
             _completionMonitor = new CodexCompletionMonitor();
 
             _popup = new QuotaPopupForm();
             _popup.ApplySettings(_settings);
             _popup.RefreshRequested += delegate { RefreshInBackground(); };
-            _popup.ExitRequested += delegate { ExitThread(); };
+            _popup.ExitRequested += delegate { _exit(); };
             _popup.SettingsChanged += delegate { ApplySettingsChange(); };
             _popup.UpdateCheckRequested += delegate { CheckForUpdates(); };
 
             _widget = new TaskbarWidgetForm();
+            _widget.SetVisible(false);
             _widget.ApplySettings(_settings);
             _lastTrayAnchor = new Rectangle(Cursor.Position.X - 1, Cursor.Position.Y - 1, 3, 3);
             _widget.Click += delegate { AcknowledgeCompletionReminder(); TogglePopup(_widget.GetAnchorBounds()); };
@@ -62,7 +77,7 @@ namespace CodexQuotaTray
             _refreshMenuItem = new ToolStripMenuItem();
             _refreshMenuItem.Click += delegate { RefreshInBackground(); };
             _exitMenuItem = new ToolStripMenuItem();
-            _exitMenuItem.Click += delegate { ExitThread(); };
+            _exitMenuItem.Click += delegate { _exit(); };
             menu.Items.Add(_showMenuItem);
             menu.Items.Add(_refreshMenuItem);
             menu.Items.Add(new ToolStripSeparator());
@@ -74,14 +89,14 @@ namespace CodexQuotaTray
             _notifyIcon = new NotifyIcon
             {
                 Icon = _currentIcon,
-                Visible = true,
+                Visible = ShowTray,
                 ContextMenuStrip = menu
             };
             _notifyIcon.MouseClick += NotifyIconOnMouseClick;
 
             _refreshTimer = new Timer { Interval = RefreshIntervalMilliseconds };
             _refreshTimer.Tick += delegate { RefreshInBackground(); };
-            _refreshTimer.Start();
+            if (Active) _refreshTimer.Start();
 
             _notificationTimer = new Timer { Interval = CodexCompletionMonitor.IdleIntervalMilliseconds };
             _notificationTimer.Tick += delegate { PollCompletionNotifications(); };
@@ -97,7 +112,7 @@ namespace CodexQuotaTray
             _widgetGuardTimer = new Timer { Interval = 1000 };
             _widgetGuardTimer.Tick += delegate
             {
-                if (_settings.WidgetVisible)
+                if (ShowWidget)
                 {
                     _widget.EnsureOnTop();
                     if (_settings.WidgetOnRight && ++guardTicks % 2 == 0)
@@ -118,19 +133,24 @@ namespace CodexQuotaTray
                     ApplySettingsVisuals();
                 }
             };
-            _widgetGuardTimer.Start();
+            _widgetGuardTimer.Enabled = Active || ShowWidget;
 
             UpdateLanguage();
             ApplyCompletionReminderSetting();
-            RefreshNow();
-            _widget.SetVisible(_settings.WidgetVisible);
+            _widget.SetVisible(ShowWidget);
+            if (Active) RefreshInBackground();
+            else ApplyReadResult(new QuotaReadResult());
+        }
+
+        internal void ShowStartupSettings()
+        {
+            _popup.ShowStartupSettings();
+            _popup.ShowCenteredAbove(_lastTrayAnchor);
         }
 
         private void ApplySettingsChange()
         {
-            try { _settings.Save(); }
-            catch { }
-
+            _saveSettings();
             _lastSystemLightAppearance = ThemePalette.SystemUsesLightAppearance();
             _lastSystemLanguage = AppSettings.SystemLanguageName();
             ApplySettingsVisuals();
@@ -140,8 +160,10 @@ namespace CodexQuotaTray
         private void ApplySettingsVisuals()
         {
             _popup.ApplySettings(_settings);
+            _widget.SetVisible(ShowWidget);
             _widget.ApplySettings(_settings);
-            _widget.SetVisible(_settings.WidgetVisible);
+            _notifyIcon.Visible = ShowTray;
+            _widgetGuardTimer.Enabled = Active || ShowWidget;
             UpdateLanguage();
             ApplyVisualResult(_lastResult);
         }
@@ -150,6 +172,7 @@ namespace CodexQuotaTray
         {
             _showMenuItem.Text = T("显示详情", "Show details");
             _refreshMenuItem.Text = T("立即刷新", "Refresh now");
+            _refreshMenuItem.Enabled = Active;
             _exitMenuItem.Text = T("退出", "Quit");
         }
 
@@ -173,20 +196,17 @@ namespace CodexQuotaTray
             }
         }
 
-        private void RefreshNow()
-        {
-            ApplyReadResult(_reader.ReadLatest());
-        }
-
         private void RefreshInBackground()
         {
+            if (!Active || _disposed) return;
+            var token = _stop.Token;
             if (System.Threading.Interlocked.CompareExchange(ref _refreshBusy, 1, 0) != 0) return;
             System.Threading.ThreadPool.QueueUserWorkItem(delegate
             {
-                var result = _reader.ReadLatest();
+                var result = _reader.ReadLatest(token);
                 try
                 {
-                    if (_widget.IsDisposed || !_widget.IsHandleCreated)
+                    if (token.IsCancellationRequested || _widget.IsDisposed || !_widget.IsHandleCreated)
                     {
                         System.Threading.Interlocked.Exchange(ref _refreshBusy, 0);
                         return;
@@ -194,7 +214,7 @@ namespace CodexQuotaTray
                     _widget.BeginInvoke(new Action(delegate
                     {
                         System.Threading.Interlocked.Exchange(ref _refreshBusy, 0);
-                        ApplyReadResult(result);
+                        if (!token.IsCancellationRequested) ApplyReadResult(result);
                     }));
                 }
                 catch
@@ -244,7 +264,7 @@ namespace CodexQuotaTray
 
         private void ApplyCompletionReminderSetting()
         {
-            if (_settings.CompletionReminderEnabled == _completionMonitorEnabled) return;
+            if (!Active || _settings.CompletionReminderEnabled == _completionMonitorEnabled) return;
             _completionMonitorEnabled = _settings.CompletionReminderEnabled;
             if (_completionMonitorEnabled)
             {
@@ -389,7 +409,7 @@ namespace CodexQuotaTray
                     WorkingDirectory = Path.GetDirectoryName(result.FilePath)
                 };
                 Process.Start(startInfo);
-                ExitThread();
+                _exit();
             }
             catch (Exception exception)
             {
@@ -427,8 +447,13 @@ namespace CodexQuotaTray
             _notifyIcon.Text = value.Length <= 63 ? value : value.Substring(0, 63);
         }
 
-        protected override void ExitThreadCore()
+        public void Dispose()
         {
+            if (_disposed) return;
+            _disposed = true;
+            _stop.Cancel();
+            _stop.Dispose();
+            _completionMonitor.Disable();
             _refreshTimer.Stop();
             _refreshTimer.Dispose();
             _widgetGuardTimer.Stop();
@@ -438,11 +463,12 @@ namespace CodexQuotaTray
             _completionFlashTimer.Stop();
             _completionFlashTimer.Dispose();
             _notifyIcon.Visible = false;
+            var menu = _notifyIcon.ContextMenuStrip;
             _notifyIcon.Dispose();
+            menu.Dispose();
             _popup.Dispose();
             _widget.Dispose();
             if (_currentIcon != null) _currentIcon.Dispose();
-            base.ExitThreadCore();
         }
     }
 }

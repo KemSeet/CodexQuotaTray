@@ -4,7 +4,7 @@ $projectRoot = Split-Path -Parent $MyInvocation.MyCommand.Path
 $compiler = 'C:\Windows\Microsoft.NET\Framework64\v4.0.30319\csc.exe'
 $buildDirectory = Join-Path $projectRoot 'build'
 $distributionDirectory = Join-Path $projectRoot 'dist'
-$appVersion = '2.6.2'
+$appVersion = '2.7.0'
 $outputName = "CodexQuotaTray-v$appVersion.exe"
 $readmeOutputName = "CodexQuotaTray-v$appVersion-README.txt"
 $iconPath = Join-Path $buildDirectory 'CodexQuotaTray.ico'
@@ -33,10 +33,19 @@ $sources = Get-ChildItem (Join-Path $projectRoot 'src') -Filter '*.cs' | ForEach
     /reference:"$uiAutomationClient" /reference:"$uiAutomationTypes" /reference:"$windowsBase" /reference:"$presentationCore" /reference:"$presentationFramework" $sources
 if ($LASTEXITCODE -ne 0) { throw 'Main application compilation failed.' }
 
+& $compiler /nologo /codepage:65001 /target:exe /optimize+ /main:DesktopTests /win32manifest:"$projectRoot\app.manifest" `
+    /out:"$buildDirectory\DesktopTests.exe" /reference:System.dll /reference:System.Core.dll /reference:System.Drawing.dll `
+    /reference:System.Windows.Forms.dll /reference:System.Web.Extensions.dll `
+    /reference:"$uiAutomationClient" /reference:"$uiAutomationTypes" /reference:"$windowsBase" /reference:"$presentationCore" /reference:"$presentationFramework" $sources "$projectRoot\tests\DesktopTests.cs"
+if ($LASTEXITCODE -ne 0) { throw 'Desktop test compilation failed.' }
+& "$buildDirectory\DesktopTests.exe"
+if ($LASTEXITCODE -ne 0) { throw 'Desktop identity tests failed.' }
+
 $testSources = @(
     "$projectRoot\src\Models.cs",
     "$projectRoot\src\AppSettings.cs",
     "$projectRoot\src\CodexCompletionMonitor.cs",
+    "$projectRoot\src\CodexDesktop.cs",
     "$projectRoot\src\SessionQuotaReader.cs",
     "$projectRoot\src\RingIconFactory.cs",
     "$projectRoot\src\UpdateService.cs",
@@ -52,6 +61,7 @@ $previewSources = @(
     "$projectRoot\src\LayeredTextOverlay.cs",
     "$projectRoot\src\AppSettings.cs",
     "$projectRoot\src\Models.cs",
+    "$projectRoot\src\CodexDesktop.cs",
     "$projectRoot\src\SessionQuotaReader.cs",
     "$projectRoot\src\UpdateService.cs",
     "$projectRoot\src\ThemePalette.cs",

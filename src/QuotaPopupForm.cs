@@ -134,6 +134,17 @@ namespace CodexQuotaTray
         private const int HoverHome = 47;
         private const int HoverQuotaLayoutToggle = 48;
         private const int HoverCompletionReminderToggle = 49;
+        private const int HoverStartupEntry = 51;
+        private const int HoverStartupFirst = 52;
+        private readonly Rectangle _startupEntry = new Rectangle(264, 23, 132, 36);
+        private bool _showStartup;
+
+        internal void ShowStartupSettings()
+        {
+            _showSettings = _showDisplaySettings = _showStartup = true;
+            SetHoverHint(0);
+            Invalidate();
+        }
 
         private readonly Timer _hoverTimer;
         private readonly Timer _sliderSnapTimer;
@@ -214,8 +225,10 @@ namespace CodexQuotaTray
 
         internal void ShowPreviewPage(int page)
         {
+            _showStartup = false;
             _showSettings = page == 1;
             _showDisplaySettings = page == 2;
+            if (page == 3) ShowStartupSettings();
             Invalidate();
         }
 
@@ -223,6 +236,7 @@ namespace CodexQuotaTray
         {
             _showSettings = false;
             _showDisplaySettings = false;
+            _showStartup = false;
             _currentBuckets = BuildActivityBuckets();
             EnsureHoverWeights(_currentBuckets.Count);
             _hoverIndex = Math.Max(-1, Math.Min(_currentBuckets.Count - 1, index));
@@ -295,6 +309,7 @@ namespace CodexQuotaTray
             SetHoverIndex(-1);
             _showSettings = false;
             _showDisplaySettings = false;
+            _showStartup = false;
             Hide();
         }
 
@@ -383,7 +398,7 @@ namespace CodexQuotaTray
         protected override void OnMouseDown(MouseEventArgs e)
         {
             base.OnMouseDown(e);
-            if (e.Button != MouseButtons.Left || !_showDisplaySettings) return;
+            if (e.Button != MouseButtons.Left || !_showDisplaySettings || _showStartup) return;
             var scale = GetDrawingScale();
             var point = new Point((int)Math.Round(e.X / scale), (int)Math.Round(e.Y / scale));
             if (!TryBeginSlider(point)) return;
@@ -481,6 +496,8 @@ namespace CodexQuotaTray
             if (_backBounds.Contains(point)) return HoverBack;
             if (_returnSettingsBounds.Contains(point)) return HoverReturnSettings;
             if (_exitBounds.Contains(point)) return HoverExit;
+            if (_showStartup) return StartupTarget(point);
+            if (_startupEntry.Contains(point)) return HoverStartupEntry;
             if (_popupScaleSliderBounds.Contains(point)) return HoverPopupSlider;
             if (_fontScaleSliderBounds.Contains(point)) return HoverFontSlider;
             if (_widgetScaleSliderBounds.Contains(point)) return HoverWidgetSlider;
@@ -506,16 +523,18 @@ namespace CodexQuotaTray
             if (Visible) return;
             _showSettings = false;
             _showDisplaySettings = false;
+            _showStartup = false;
             _activeSlider = -1;
         }
 
-        protected override void OnFormClosed(FormClosedEventArgs e)
+        protected override void Dispose(bool disposing)
         {
-            _hoverTimer.Stop();
-            _hoverTimer.Dispose();
-            _sliderSnapTimer.Stop();
-            _sliderSnapTimer.Dispose();
-            base.OnFormClosed(e);
+            if (disposing)
+            {
+                if (_hoverTimer != null) _hoverTimer.Dispose();
+                if (_sliderSnapTimer != null) _sliderSnapTimer.Dispose();
+            }
+            base.Dispose(disposing);
         }
 
         protected override void OnPaintBackground(PaintEventArgs e)
@@ -548,7 +567,8 @@ namespace CodexQuotaTray
             using (var border = new Pen(Color.FromArgb(95, _palette.Divider)))
                 graphics.DrawRoundedRectangle(border, new Rectangle(0, 0, BaseWidth - 1, BaseHeight - 1), 18);
 
-            if (_showDisplaySettings) DrawDisplaySettingsPage(graphics);
+            if (_showStartup) DrawStartupSettings(graphics);
+            else if (_showDisplaySettings) DrawDisplaySettingsPage(graphics);
             else if (_showSettings) DrawSettingsPage(graphics);
             else DrawMainPage(graphics);
 
@@ -896,7 +916,7 @@ namespace CodexQuotaTray
                     graphics.FillRoundedRectangle(background, _displaySettingsBounds, 6);
             }
             DrawText(graphics, T("更多设置", "More settings"), 10.5f, new RectangleF(24, 467, 180, 29), _palette.Text, FontStyle.Regular);
-            DrawText(graphics, T("尺寸、玻璃、提醒与版本", "Size, glass, alerts and version"), 7.6f, new RectangleF(24, 496, 300, 20), _palette.Muted, FontStyle.Regular);
+            DrawText(graphics, T("启动与联动、尺寸、玻璃、提醒与版本", "Startup, size, glass, alerts and version"), 7.6f, new RectangleF(24, 496, 300, 20), _palette.Muted, FontStyle.Regular);
             DrawText(graphics, "›", 15, new RectangleF(372, 480, 20, 28), _palette.Muted, FontStyle.Regular, StringAlignment.Far);
             DrawDivider(graphics, 536);
             DrawText(graphics, T("返回首页", "Back to home"), 8.8f, _homeBounds,
@@ -904,12 +924,62 @@ namespace CodexQuotaTray
             DrawText(graphics, T("退出", "Quit"), 10, _exitBounds, InteractiveTextColor(HoverExit, _palette.Text), FontStyle.Regular, StringAlignment.Far);
         }
 
+        private int StartupTarget(Point point)
+        {
+            for (int i = 0; i < 4; i++)
+            {
+                if (i >= 2 && !_settings.FollowDesktop) break;
+                if (new Rectangle(16, 84 + i * 80, 388, 78).Contains(point)) return HoverStartupFirst + i;
+            }
+            return 0;
+        }
+
+        private void DrawStartupSettings(Graphics graphics)
+        {
+            DrawBackIcon(graphics);
+            DrawText(graphics, T("启动与联动", "Startup"), 14, new RectangleF(60, 18, 318, 28), _palette.Text, FontStyle.Bold);
+            DrawText(graphics, T("更改会自动保存", "Changes save automatically"), 8.5f,
+                new RectangleF(60, 47, 320, 22), _palette.Muted, FontStyle.Regular);
+            DrawDivider(graphics, 82);
+            DrawStartupRow(graphics, 0, T("登录 Windows 时启动", "Start at sign-in"),
+                T("仅启动额度工具，不会启动 Codex", "Starts the meter only"), _settings.StartAtLogin);
+            DrawStartupRow(graphics, 1, T("跟随 Codex 桌面端", "Follow Codex desktop"),
+                T("最小化时保持运行，命令行不会唤醒", "Stays active when minimized. Ignores CLI."), _settings.FollowDesktop);
+            DrawStartupRow(graphics, 2, T("关闭后隐藏任务栏数字条", "Hide meter on close"),
+                T("重新打开 Codex 时恢复原来的显示设置", "Restores your meter setting on reopen"), _settings.HideWidgetOnClose);
+            DrawStartupRow(graphics, 3, T("关闭后隐藏托盘图标", "Hide tray icon on close"),
+                T("仅在桌面端关闭后隐藏", "Hides the tray icon during standby"), _settings.HideTrayOnClose);
+
+            DrawText(graphics, _settings.FollowDesktop ? T("休眠模式", "Standby") : T("独立运行", "Standalone"),
+                10, new RectangleF(24, 420, 360, 26), _palette.Text, FontStyle.Bold);
+            DrawText(graphics, _settings.FollowDesktop
+                ? T("关闭最后一个桌面窗口后，暂停额度刷新和日志扫描。", "Closing all desktop windows pauses usage and log checks.")
+                : T("桌面端关闭后，额度工具仍会显示。", "The meter stays available when Codex closes."),
+                8.2f, new RectangleF(24, 448, 372, 36), _palette.Muted, FontStyle.Regular);
+            DrawText(graphics, T("再次双击本程序可打开此页，点击“退出”可结束后台运行。", "Reopen the EXE for settings. Quit stops the background process."),
+                8.2f, new RectangleF(24, 488, 372, 38), _palette.Muted, FontStyle.Regular);
+            DrawDivider(graphics, 536);
+            DrawText(graphics, T("返回", "Back"), 8.8f, _returnSettingsBounds, InteractiveTextColor(HoverReturnSettings, _palette.Muted), FontStyle.Regular);
+            DrawText(graphics, T("退出", "Quit"), 10, _exitBounds, InteractiveTextColor(HoverExit, _palette.Text), FontStyle.Regular, StringAlignment.Far);
+        }
+
+        private void DrawStartupRow(Graphics graphics, int index, string label, string hint, bool value)
+        {
+            var top = 84 + index * 80;
+            bool enabled = index < 2 || _settings.FollowDesktop;
+            DrawText(graphics, label, 10, new RectangleF(24, top + 12, 310, 26), enabled ? _palette.Text : _palette.Faint, FontStyle.Regular);
+            DrawText(graphics, hint, 8.2f, new RectangleF(24, top + 38, 310, 31), enabled ? _palette.Muted : _palette.Faint, FontStyle.Regular);
+            DrawToggle(graphics, new Rectangle(350, top + 27, 46, 24), enabled && value, HoverStartupFirst + index);
+            DrawDivider(graphics, top + 78);
+        }
+
         private void DrawDisplaySettingsPage(Graphics graphics)
         {
             DrawBackIcon(graphics);
             DrawText(graphics, T("更多设置", "More settings"), 14, new RectangleF(60, 18, 250, 28), _palette.Text, FontStyle.Bold);
-            DrawText(graphics, T("尺寸、玻璃、提醒与版本", "Size, glass, alerts and version"), 8.5f,
-                new RectangleF(60, 47, 300, 22), _palette.Muted, FontStyle.Regular);
+            DrawText(graphics, T("尺寸、玻璃、提醒与版本", "Size, glass and alerts"), 8.5f,
+                new RectangleF(60, 47, 198, 22), _palette.Muted, FontStyle.Regular);
+            DrawSegment(graphics, _startupEntry, false, T("启动与联动  ›", "Startup  ›"), HoverStartupEntry);
             DrawDivider(graphics, 82);
 
             DrawSizeSliderRow(graphics, 0, 82, 142, T("悬浮窗", "Popup"), _popupScaleSliderBounds,
@@ -1148,6 +1218,27 @@ namespace CodexQuotaTray
 
         private void HandleDisplaySettingsClick(Point point)
         {
+            if (_showStartup)
+            {
+                if (_backBounds.Contains(point) || _returnSettingsBounds.Contains(point))
+                {
+                    _showStartup = false;
+                    SetHoverHint(0);
+                    Invalidate();
+                    return;
+                }
+                switch (StartupTarget(point) - HoverStartupFirst)
+                {
+                    case 0: _settings.StartAtLogin = !_settings.StartAtLogin; break;
+                    case 1: _settings.FollowDesktop = !_settings.FollowDesktop; break;
+                    case 2: _settings.HideWidgetOnClose = !_settings.HideWidgetOnClose; break;
+                    case 3: _settings.HideTrayOnClose = !_settings.HideTrayOnClose; break;
+                    default: return;
+                }
+                CommitSettings();
+                return;
+            }
+            if (_startupEntry.Contains(point)) { ShowStartupSettings(); return; }
             if (_backBounds.Contains(point) || _returnSettingsBounds.Contains(point)) { _showDisplaySettings = false; Invalidate(); return; }
             if (_glassToggleBounds.Contains(point)) { _settings.GlassEnabled = !_settings.GlassEnabled; CommitSettings(); return; }
             if (_completionReminderToggleBounds.Contains(point)) { _settings.CompletionReminderEnabled = !_settings.CompletionReminderEnabled; CommitSettings(); return; }
